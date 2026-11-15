@@ -20,11 +20,11 @@ class NetworkConfig {
   // every request failed before it left the device.
   static const baseURL =
       // "https://aqua.bestseed.in/api";
-      "http://192.168.1.3:8000/api";
+      "http://192.168.31.8:8000/api";
   // "https://lemonchiffon-dragonfly-369328.hostingersite.com/api";
   static const imageURL =
       // "https://aqua.bestseed.in";
-      "http://192.168.1.3:8000";
+      "http://192.168.31.8:8000";
   // "https://lemonchiffon-dragonfly-369328.hostingersite.com";
 
   // Other environments, kept for switching back:

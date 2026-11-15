@@ -149,13 +149,15 @@ class _FarmerPickerState extends State<FarmerPicker> {
     );
   }
 
-  /// One person: an optional name, with their number pinned inside the field.
+  /// One person: their number, with an optional name field beneath it.
   ///
-  /// Name and number share ONE row, so it takes no reading to see which name
-  /// belongs to whom. The number rides in the field's own suffix as a pill: it
-  /// was 11px grey helper text first, which made the single label identifying
-  /// the person the faintest thing on screen, and then a pill on a row of its
-  /// own, which cost a whole line per person.
+  /// The number comes FIRST and stands alone, because that is what access is
+  /// actually granted on. The name sits under it as its own field, clearly
+  /// separate and clearly optional.
+  ///
+  /// It used to share the number's row, with the number as a pill inside the
+  /// name box. That read as one thing with a decoration rather than two
+  /// fields, and left no room to say what the name was for.
   ///
   /// The field keeps the same shape as the mobile box below — 8px outline, grey
   /// at rest and primary on focus — so the whole block reads as one form.
@@ -167,100 +169,113 @@ class _FarmerPickerState extends State<FarmerPicker> {
     // this yet" card; primary for someone already registered.
     final accent = isNew ? Colors.orange.shade800 : AppColors.primary;
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: TextField(
-              controller: _nameFor(person),
-              onChanged: (v) => _setName(person, v),
-              textCapitalization: TextCapitalization.words,
-              maxLength: 100,
-              style: GoogleFonts.roboto(fontSize: 14),
-              decoration: InputDecoration(
-                // Optional, and it says so. Access is granted on the NUMBER, so
-                // a blank name costs nothing — the farmer's own name is shown
-                // wherever this is empty.
-                hintText: 'Name (optional)',
-                counterText: '',
-                hintStyle: GoogleFonts.roboto(
-                  fontSize: 14,
-                  color: Colors.grey.shade500,
+          // The number, on its own line. This is what access is granted on,
+          // so it leads rather than riding inside the name field.
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: accent.withValues(alpha: 0.45)),
                 ),
-                prefixIcon: const Icon(Icons.person_outline, size: 20),
-
-                // The number, inside the field on the right — same tint, same
-                // 20px radius as before, now sharing the name's row.
-                suffixIcon: Padding(
-                  padding: const EdgeInsets.only(left: 4, right: 6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 4,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.phone_outlined, size: 14, color: accent),
+                    const SizedBox(width: 6),
+                    Text(
+                      mobile,
+                      style: GoogleFonts.roboto(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: accent,
+                        letterSpacing: 0.2,
+                      ),
                     ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: accent.withValues(alpha: 0.45)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.phone_outlined, size: 13, color: accent),
-                        const SizedBox(width: 5),
-                        Text(
-                          mobile,
-                          style: GoogleFonts.roboto(
-                            fontSize: 13,
-                            fontWeight: FontWeight.bold,
-                            color: accent,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        // An icon rather than the word "new": inside the field
-                        // there is no room to spend on it.
-                        if (isNew) ...[
-                          const SizedBox(width: 5),
-                          Icon(Icons.person_add_alt_1, size: 12, color: accent),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-                // Without this the suffix is held to a 48px square minimum,
-                // which pads the field out and clips the pill's border.
-                suffixIconConstraints: const BoxConstraints(
-                  minWidth: 0,
-                  minHeight: 0,
-                ),
-
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 12,
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderSide: BorderSide(color: Colors.grey.shade300),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderSide: const BorderSide(color: AppColors.primary),
-                  borderRadius: BorderRadius.circular(8),
+                  ],
                 ),
               ),
-            ),
+
+              // Said in words here, where there is room for them.
+              if (isNew) ...[
+                const SizedBox(width: 8),
+                Icon(Icons.person_add_alt_1, size: 13, color: accent),
+                const SizedBox(width: 3),
+                Text(
+                  'New',
+                  style: GoogleFonts.roboto(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: accent,
+                  ),
+                ),
+              ],
+
+              const Spacer(),
+
+              // Takes the person off the list. Outside the name field, so it
+              // cannot be mistaken for clearing the name.
+              IconButton(
+                onPressed: () => _remove(person),
+                icon: const Icon(Icons.close, size: 18),
+                color: Colors.grey.shade600,
+                tooltip: 'Remove $mobile',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              ),
+            ],
           ),
-          // Takes the person off the list. Outside the field, so it cannot be
-          // mistaken for clearing the name.
-          IconButton(
-            onPressed: () => _remove(person),
-            icon: const Icon(Icons.close, size: 18),
-            color: Colors.grey.shade600,
-            tooltip: 'Remove $mobile',
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+
+          const SizedBox(height: 6),
+
+          // The name, beneath the number it belongs to.
+          TextField(
+            controller: _nameFor(person),
+            onChanged: (v) => _setName(person, v),
+            textCapitalization: TextCapitalization.words,
+            maxLength: 100,
+            style: GoogleFonts.roboto(fontSize: 14),
+            decoration: InputDecoration(
+              // Optional, and it says so. Access is granted on the NUMBER, so
+              // a blank name costs nothing — the farmer's own name is shown
+              // wherever this is empty.
+              hintText: 'Name for this person (optional)',
+              counterText: '',
+              hintStyle: GoogleFonts.roboto(
+                fontSize: 14,
+                color: Colors.grey.shade500,
+              ),
+              prefixIcon: const Icon(Icons.person_outline, size: 20),
+              filled: true,
+              fillColor: Colors.white,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 12,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderSide: BorderSide(color: Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderSide: const BorderSide(color: AppColors.primary),
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
           ),
         ],
       ),
@@ -287,14 +302,15 @@ class _FarmerPickerState extends State<FarmerPicker> {
         ),
         const SizedBox(height: 10),
 
-        // Everyone chosen so far, each with their own name field, ABOVE the
-        // number box. They were chips before, which showed who was chosen but
-        // gave nowhere to say what this farm calls them.
+        // Everyone chosen so far, each in their own card: the number on top,
+        // an optional name beneath it. Shown only once somebody has been
+        // added, so the name is never asked for before there is a person to
+        // attach it to.
         if (widget.selected.isNotEmpty) ...[
           Text(
             widget.selected.length == 1
-                ? 'Name for this person (optional)'
-                : 'Names for these ${widget.selected.length} people (optional)',
+                ? 'Added'
+                : 'Added (${widget.selected.length})',
             style: GoogleFonts.roboto(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -302,8 +318,11 @@ class _FarmerPickerState extends State<FarmerPicker> {
             ),
           ),
           const SizedBox(height: 2),
+          // The field's own hint says what the name is; this line only has
+          // to say what it is FOR.
           Text(
-            'Used on this farm only — it does not change their own name.',
+            'A name is optional. It is used on this farm only — it does not '
+            'change their own name.',
             style: GoogleFonts.roboto(
               fontSize: 11,
               color: Colors.grey.shade600,
