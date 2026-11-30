@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
+import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import 'package:seedsuser/app/utils/video_source.dart';
 
 class FullScreenVideoPlayer extends StatefulWidget {
   final String url;
@@ -20,6 +22,15 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
     with WidgetsBindingObserver {
   VideoPlayerController? _videoPlayerController;
   ChewieController? _chewieController;
+
+  /// Set instead of the two above when the URL is a YouTube link.
+  ///
+  /// The two paths are exclusive: whichever one applies, the other stays null
+  /// and is never built, so a YouTube page can no longer reach video_player.
+  YoutubePlayerController? _youtubeController;
+
+  late final VideoSource _source = VideoSource.of(widget.url);
+
   bool _hasError = false;
   String _errorMessage = '';
   bool _isLoading = true;
@@ -37,6 +48,20 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // YouTube keeps playing — its audio would carry on over whatever the
+    // farmer switched to — so it is paused and resumed like the other player.
+    final yt = _youtubeController;
+    if (yt != null) {
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.inactive) {
+        _wasPlayingBeforePause = yt.value.isPlaying;
+        if (_wasPlayingBeforePause) yt.pause();
+      } else if (state == AppLifecycleState.resumed && _wasPlayingBeforePause) {
+        yt.play();
+      }
+      return;
+    }
+
     final c = _videoPlayerController;
     if (c == null || !c.value.isInitialized) return;
     if (state == AppLifecycleState.paused ||
@@ -56,6 +81,26 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
       _hasError = false;
       _errorMessage = '';
     });
+
+    // A YouTube link goes to YouTube's own player and never touches
+    // video_player, which cannot play a web page. Nothing is fetched here:
+    // the IFrame player loads itself once it is on screen.
+    if (_source.isYoutube) {
+      debugPrint('$_tag: YouTube link → IFrame player (${_source.youtubeId})');
+      _youtubeController = YoutubePlayerController(
+        initialVideoId: _source.youtubeId!,
+        flags: const YoutubePlayerFlags(
+          autoPlay: true,
+          mute: false,
+          // The player is already full screen on its own page; its internal
+          // fullscreen button would stack a second one on top.
+          hideThumbnail: false,
+          forceHD: false,
+        ),
+      );
+      if (mounted) setState(() => _isLoading = false);
+      return;
+    }
 
     final videoUrl = widget.url.trim();
     if (videoUrl.isEmpty) {
@@ -161,6 +206,7 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
     WidgetsBinding.instance.removeObserver(this);
     _chewieController?.dispose();
     _videoPlayerController?.dispose();
+    _youtubeController?.dispose();
     super.dispose();
   }
 
@@ -220,9 +266,18 @@ class _FullScreenVideoPlayerState extends State<FullScreenVideoPlayer>
           Center(
             child: _isLoading
                 ? const CircularProgressIndicator(color: Colors.white)
-                : _chewieController != null
-                    ? Chewie(controller: _chewieController!)
-                    : SizedBox.shrink(),
+                : _youtubeController != null
+                    ? YoutubePlayer(
+                        controller: _youtubeController!,
+                        showVideoProgressIndicator: true,
+                        progressIndicatorColor: Colors.red,
+                        bufferIndicator: const CircularProgressIndicator(
+                          color: Colors.white,
+                        ),
+                      )
+                    : _chewieController != null
+                        ? Chewie(controller: _chewieController!)
+                        : SizedBox.shrink(),
           ),
 
           // Back + Title

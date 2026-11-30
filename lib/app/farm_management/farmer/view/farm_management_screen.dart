@@ -31,7 +31,9 @@ import 'package:seedsuser/app/farm_management/farmer/controller/farm_intro_contr
 import 'package:seedsuser/app/farm_management/farmer/model/farm_licence.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/farm_announcement_dialog.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/farm_cover_reminder.dart';
+import 'package:seedsuser/app/farm_management/farmer/widget/add_farm_choice_sheet.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/farm_demo_video_card.dart';
+import 'package:seedsuser/app/utils/full_screen_video.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/farm_empty_state.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/farm_shimmer.dart';
 import 'package:seedsuser/app/utils/network_utils.dart';
@@ -195,6 +197,33 @@ class _FarmManagementScreenState extends State<FarmManagementScreen> {
   /// waiting for exactly that.
   Future<void> _onAddFarm() async {
     if (_checkingAllowance) return;
+
+    // A farmer who already has farms is asked first, because the demo video
+    // has no other way back once the card above the list is gone.
+    //
+    // Skipped entirely when there is nothing to offer — no video configured,
+    // or no farms yet and the card is already on screen — so the button keeps
+    // opening the form directly, exactly as before.
+    final video = farmIntroController.demoVideo.value;
+    final hasVideo = video != null && video.isUsable;
+    final hasFarms = farmSections.isNotEmpty;
+
+    if (hasVideo && hasFarms) {
+      final choice = await showAddFarmChoiceSheet(context);
+
+      if (!mounted || choice == null) return;
+
+      if (choice == AddFarmChoice.watchVideo) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) =>
+                FullScreenVideoPlayer(url: video.url, title: video.title),
+          ),
+        );
+        return;
+      }
+      // AddFarmChoice.createFarm falls through to the usual flow below.
+    }
 
     setState(() => _checkingAllowance = true);
 

@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- Declare package & intent visibility so UrlLauncher can resolve external apps on Android 11+ -->
     <queries>
         <!-- WhatsApp (regular and Business) -->
@@ -62,6 +63,32 @@
          build for declaring READ_MEDIA_IMAGES unnecessarily. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32"/>
+
+    <!-- Stripped from the merged manifest. We never declared these: they come
+         from open_filex, whose own manifest asks for READ_MEDIA_IMAGES,
+         READ_MEDIA_VIDEO and READ_MEDIA_AUDIO. This app uses that library for
+         exactly one thing — opening the feed report PDF it has just written
+         (OpenFilex.open(..., type: 'application/pdf')) — which goes through a
+         FileProvider and needs none of them.
+
+         The app never reads the user's media library either: the only gallery
+         call is ImageSource.gallery for the profile photo, and image_picker
+         1.x serves that from the Android Photo Picker, which runs in its own
+         process and hands back a URI.
+
+         Google Play flagged this under "Use alternative system pickers for
+         photos / videos" and the fix it asked for is removal, not a
+         justification. Removing them here is also what the comment above
+         always intended.
+
+         If a future feature genuinely needs to read the media library, delete
+         these three lines rather than adding the permissions back by hand. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"
+        tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"
+        tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"
+        tools:node="remove"/>
     <!-- Saving a feed report into the phone's Downloads folder on Android 9 and
          below, which has no MediaStore Downloads collection to write through.
          Capped at 28: from Android 10 the save goes via MediaStore and needs no

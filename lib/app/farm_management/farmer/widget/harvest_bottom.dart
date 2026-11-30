@@ -91,6 +91,141 @@ class _HarvestBottomSheetState extends State<HarvestBottomSheet> {
     return feed / harvest;
   }
 
+  /// Ask before closing the crop.
+  ///
+  /// Deactivating is not a toggle that can simply be flicked back: it ends the
+  /// crop cycle, freezes the tank's history and takes its feed out of the
+  /// farm's running total. Reactivating starts a NEW crop rather than
+  /// reopening this one, so a mis-tap cannot be undone — it can only be
+  /// followed by a second mistake.
+  ///
+  /// The blank figures are named in the question rather than refused. The
+  /// weight and count often come back from the buyer a day later, so going
+  /// ahead without them is perfectly normal; being told they are empty is
+  /// what stops someone closing a crop they meant to weigh first.
+  Future<bool> _confirmInactive() async {
+    final missing = <String>[
+      if (_harvestValue == null) 'harvest quantity',
+      if (_countValue == null) 'count',
+    ];
+
+    final name = (widget.tank.tankName ?? '').trim();
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            const Icon(
+              Icons.warning_amber_rounded,
+              color: Color(0xFFE53935),
+              size: 24,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Make this tank inactive?',
+                style: GoogleFonts.poppins(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              name.isEmpty
+                  ? 'This ends the current crop. The tank becomes read-only '
+                        'and its feed is removed from the farm total.'
+                  : 'This ends the current crop in $name. The tank becomes '
+                        'read-only and its feed is removed from the farm total.',
+              style: GoogleFonts.roboto(fontSize: 13.5, height: 1.5),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Making it active again starts a new crop — it does not reopen '
+              'this one.',
+              style: GoogleFonts.roboto(
+                fontSize: 13,
+                height: 1.5,
+                color: Colors.grey.shade700,
+              ),
+            ),
+            if (missing.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.orange.shade200),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 18,
+                      color: Colors.orange.shade800,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        missing.length == 1
+                            ? 'You have not entered the ${missing.first}.'
+                            : 'You have not entered the '
+                                  '${missing.first} or ${missing.last}.',
+                        style: GoogleFonts.roboto(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: Colors.orange.shade900,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.roboto(color: Colors.grey.shade700),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+            ),
+            child: Text(
+              'Yes, make inactive',
+              style: GoogleFonts.roboto(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    // Tapping outside counts as "no". Closing a crop is not something to do
+    // on an ambiguous gesture.
+    return result ?? false;
+  }
+
   @override
   Widget build(BuildContext context) {
     // We wrap the content in a Padding and a Container to control the height
@@ -238,8 +373,17 @@ class _HarvestBottomSheetState extends State<HarvestBottomSheet> {
                   width: double.infinity,
                   height: 55,
                   child: ElevatedButton(
-                    onPressed: () =>
-                        widget.onSubmit(_harvestValue, _countValue),
+                    onPressed: () async {
+                      // Read BEFORE awaiting: the dialog can be dismissed and
+                      // this State disposed, and reading the controllers
+                      // afterwards would throw on a disposed object.
+                      final harvest = _harvestValue;
+                      final count = _countValue;
+
+                      if (!await _confirmInactive()) return;
+
+                      await widget.onSubmit(harvest, count);
+                    },
 
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFE53935), // Bright Red

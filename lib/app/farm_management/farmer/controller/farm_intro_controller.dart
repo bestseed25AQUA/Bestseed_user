@@ -30,8 +30,24 @@ class FarmIntroController extends GetxController {
   final Rx<FarmAnnouncement?> announcement = Rx<FarmAnnouncement?>(null);
   final Rx<FarmDemoVideo?> demoVideo = Rx<FarmDemoVideo?>(null);
 
-  /// Whether the farmer has any farms, as the SERVER sees it.
+  /// Whether the farmer has any farms.
+  ///
+  /// Answered by the server when the screen opens, and then kept up to date by
+  /// [noteFarms] as the farm list is fetched. The server's answer alone was
+  /// stale the moment it mattered: it is fetched in `initState`, so a farmer
+  /// who added their FIRST farm went on being offered the "how this works"
+  /// video underneath the farm they had just created.
+  ///
+  /// Starts true so the video cannot flash up before the first answer
+  /// arrives — for a farmer who does have farms, that flash is the bug.
   final RxBool hasFarms = true.obs;
+
+  /// Record what the farm list actually contains.
+  ///
+  /// Called after a SUCCESSFUL fetch only. A failed one leaves the list empty
+  /// too, and treating that as "no farms" is how a farmer with a dozen of them
+  /// gets shown the beginner's video the moment their signal drops.
+  void noteFarms(bool any) => hasFarms.value = any;
 
   final RxBool hasLoaded = false.obs;
 
@@ -143,12 +159,27 @@ class FarmDemoVideo {
   final String url;
   final String title;
 
-  const FarmDemoVideo({required this.url, required this.title});
+  /// True when the admin uploaded a file, false when they pasted a link.
+  ///
+  /// The server has always sent this; the app used to drop it and treat every
+  /// URL as a playable file, which is why a pasted YouTube link ended in
+  /// "Unable to play video". Kept as the server's own answer rather than
+  /// re-derived here, so the two cannot disagree about what was stored.
+  final bool isFile;
+
+  const FarmDemoVideo({
+    required this.url,
+    required this.title,
+    this.isFile = true,
+  });
 
   factory FarmDemoVideo.fromJson(Map<String, dynamic> json) {
     return FarmDemoVideo(
       url: json['url']?.toString() ?? '',
       title: json['title']?.toString() ?? 'How Farm Management works',
+      // Absent on an older server: assume a file, which is what every
+      // response meant before the flag existed.
+      isFile: json['is_file'] == null || json['is_file'] == true,
     );
   }
 

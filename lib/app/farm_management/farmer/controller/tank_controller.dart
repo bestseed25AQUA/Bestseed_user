@@ -60,6 +60,27 @@ class TankController extends GetxController {
     }
   }
 
+  /// The `message` out of an error response, or null if there isn't one.
+  ///
+  /// Only ever used to REPLACE a generic failure toast, so anything
+  /// unexpected — HTML from a proxy, an empty body, a validation payload with
+  /// no message — falls back to the caller's own wording rather than putting
+  /// a fragment of a server response in front of a farmer.
+  String? _serverMessage(String body) {
+    try {
+      final decoded = json.decode(body);
+
+      if (decoded is Map && decoded['message'] is String) {
+        final message = (decoded['message'] as String).trim();
+        if (message.isNotEmpty) return message;
+      }
+    } catch (_) {
+      // Not JSON. Nothing to show.
+    }
+
+    return null;
+  }
+
   RxBool isAddingTodayTankQuntity = false.obs;
   Future<bool> addTodayTankQuntity({
     required String feedQty,
@@ -103,7 +124,13 @@ class TankController extends GetxController {
         CustomToast.success('Tank Save Successfully');
         return true;
       } else {
-        CustomToast.error('Failed to save tank');
+        // The server's own sentence, when it sent one.
+        //
+        // Every failure used to read "Failed to save tank", which told the
+        // farmer nothing — including the one failure they can actually act
+        // on: a feed store too empty to cover the meal. That message names
+        // the kilos left and what to do, so it has to reach them.
+        CustomToast.error(_serverMessage(response.body) ?? 'Failed to save tank');
       }
     } catch (e) {
       CustomToast.error('Failed to save tank');

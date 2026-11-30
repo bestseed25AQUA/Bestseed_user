@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:seedsuser/app/common/app_color.dart';
+import 'package:seedsuser/app/farm_management/farmer/controller/farm_controller.dart';
 import 'package:seedsuser/app/farm_management/farmer/controller/farm_intro_controller.dart';
 import 'package:seedsuser/app/utils/full_screen_video.dart';
+import 'package:seedsuser/app/utils/video_source.dart';
 import 'package:video_player/video_player.dart';
 
 /// "How Farm Management works" — shown only to a farmer with no farms yet.
@@ -49,6 +51,18 @@ class _FarmDemoVideoCardState extends State<FarmDemoVideoCard> {
     _loadedUrl = url;
     _failed = false;
 
+    // A YouTube link has no file to open a frame from, and feeding one to
+    // VideoPlayerController is exactly what produced "Unable to play video".
+    // Its still comes from YouTube's thumbnail service instead — see
+    // _preview16x9 — so there is nothing to initialise here.
+    if (VideoSource.of(url).isYoutube) {
+      final old = _preview;
+      _preview = null;
+      await old?.dispose();
+      if (mounted) setState(() {});
+      return;
+    }
+
     final old = _preview;
     final next = VideoPlayerController.networkUrl(Uri.parse(url));
     _preview = next;
@@ -74,9 +88,23 @@ class _FarmDemoVideoCardState extends State<FarmDemoVideoCard> {
       // Checked again here because the list on screen is the more recent
       // truth: somebody who has just created their first farm should not
       // still be offered the introduction.
+      //
+      // The list is read DIRECTLY rather than relying on the intro flag
+      // alone. That flag is fetched when the screen opens, so adding a first
+      // farm left it saying "no farms" and the video sat above the farm that
+      // had just been created. Reading the list inside this Obx also makes
+      // the card disappear the instant the list changes.
+      //
+      // Only ever an extra reason to HIDE: an empty list on its own does not
+      // show the video, because the flag starts true and a failed fetch
+      // leaves the list empty too.
+      final farmsOnScreen =
+          farmListController.farmList.value?.data?.isNotEmpty ?? false;
+
       if (video == null ||
           !video.isUsable ||
-          farmIntroController.hasFarms.value) {
+          farmIntroController.hasFarms.value ||
+          farmsOnScreen) {
         return const SizedBox.shrink();
       }
 
@@ -116,6 +144,7 @@ class _FarmDemoVideoCardState extends State<FarmDemoVideoCard> {
   /// new height the moment the first frame arrives.
   Widget _preview16x9(String url, String title) {
     final ready = _preview?.value.isInitialized ?? false;
+    final thumbnail = VideoSource.of(url).thumbnailUrl;
 
     return AspectRatio(
       aspectRatio: 16 / 9,
@@ -137,6 +166,22 @@ class _FarmDemoVideoCardState extends State<FarmDemoVideoCard> {
                         width: _preview!.value.size.width,
                         height: _preview!.value.size.height,
                         child: VideoPlayer(_preview!),
+                      ),
+                    )
+                  // A YouTube still, served by YouTube. Cropped the same way,
+                  // so a link and an upload produce the same looking card.
+                  : thumbnail != null
+                  ? Image.network(
+                      thumbnail,
+                      fit: BoxFit.cover,
+                      // A thumbnail that fails must not hide the video: the
+                      // play button over it still opens the player.
+                      errorBuilder: (_, _, _) => Center(
+                        child: Icon(
+                          Icons.videocam_rounded,
+                          color: Colors.white.withValues(alpha: 0.5),
+                          size: 40,
+                        ),
                       ),
                     )
                   : Center(

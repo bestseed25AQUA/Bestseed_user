@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:seedsuser/app/common/custom_appbar.dart';
 import 'package:get/get.dart';
 import 'package:seedsuser/app/common/custom_toast.dart';
+import 'package:seedsuser/app/farm_management/farmer/controller/farm_intro_controller.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/farm_list_model.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/tank_list_model.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/feed_store_model.dart';
@@ -55,12 +56,20 @@ class FarmListController extends GetxController {
         final data = json.decode(response.body);
         farmList.value = FarmListModel.fromJson(data);
         hasLoadError.value = false;
+        // The demo video is for farmers with no farms, and the flag behind it
+        // is only fetched when the screen opens. Told here as well, so adding
+        // a first farm hides it immediately instead of at the next open.
+        farmIntroController.noteFarms(
+          farmList.value?.data?.isNotEmpty ?? false,
+        );
       } else if (response.statusCode == 404) {
         // The API answers 404 (not 200 with []) when the farmer has no farms.
         // Ignoring it meant the previous list survived, so deleting the LAST
         // farm left it on screen even though the server had removed it.
         farmList.value = FarmListModel(data: []);
         hasLoadError.value = false;
+        // Genuinely no farms — the one case the demo video is meant for.
+        farmIntroController.noteFarms(false);
       } else {
         // Any other status is a failure, not an empty farm list.
         hasLoadError.value = true;

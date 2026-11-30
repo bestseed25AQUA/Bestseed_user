@@ -211,7 +211,9 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
                   }
 
                   final categories = hatcheryCategoryController
-                      .hatcheryCateogoryData.value.data;
+                      .hatcheryCateogoryData
+                      .value
+                      .data;
 
                   return AnimatedAppearance(
                     child: Padding(
@@ -231,53 +233,52 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
                               ),
                             ),
                           ),
-                          ...List.generate(
-                            categories.length,
-                            (index) {
-                              final item = categories[index];
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) =>
-                                            HatcheryCategoryDetailScreen(
-                                              hatcheryName: widget.hatcheryName,
-                                              videoUrl: 'assets/videos/sample.mp4',
-                                              hatcheryId: item.id.toString(),
-                                              categoryId: hatcheryCategoryController
-                                                  .hatcheryCateogoryData
-                                                  .value
-                                                  .data[index]
-                                                  .categories
-                                                  .id
-                                                  .toString(),
-                                            ),
-                                      ),
-                                    );
-                                  },
-                                  borderRadius: BorderRadius.circular(16),
-                                  child: HarcheryCardWidget(
-                                    categoryId:
-                                        item.category?.id.toString() ?? "",
-                                    hatcheryName: item.hatcheryName,
-                                    categoryName: item.category?.name ?? "",
-                                    imageUrl: item.images,
-                                    units: item.units,
-                                    broodstockCount: item.broodstock.toString(),
-                                    price: item.price,
-                                    availableDate: item.availableOn,
-                                    status: item.status,
-                                    callUrl: item.callUrl,
-                                    whatsappUrl: item.whatsappUrl,
-                                    hatcheryId: item.id.toString(),
-                                  ),
+                          ...List.generate(categories.length, (index) {
+                            final item = categories[index];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: InkWell(
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (context) =>
+                                          HatcheryCategoryDetailScreen(
+                                            hatcheryName: widget.hatcheryName,
+                                            videoUrl:
+                                                'assets/videos/sample.mp4',
+                                            hatcheryId: item.id.toString(),
+                                            categoryId:
+                                                hatcheryCategoryController
+                                                    .hatcheryCateogoryData
+                                                    .value
+                                                    .data[index]
+                                                    .categories
+                                                    .id
+                                                    .toString(),
+                                          ),
+                                    ),
+                                  );
+                                },
+                                borderRadius: BorderRadius.circular(16),
+                                child: HarcheryCardWidget(
+                                  categoryId:
+                                      item.category?.id.toString() ?? "",
+                                  hatcheryName: item.hatcheryName,
+                                  categoryName: item.category?.name ?? "",
+                                  imageUrl: item.images,
+                                  units: item.units,
+                                  broodstockCount: item.broodstock.toString(),
+                                  price: item.price,
+                                  availableDate: item.availableOn,
+                                  status: item.status,
+                                  callUrl: item.callUrl,
+                                  whatsappUrl: item.whatsappUrl,
+                                  hatcheryId: item.id.toString(),
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            );
+                          }),
                         ],
                       ),
                     ),
@@ -296,7 +297,10 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
                     key: _similarKey,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 8,
+                        ),
                         child: SizedBox(
                           width: double.infinity,
                           child: ElevatedButton(
@@ -323,21 +327,47 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Text(
-                                  "View More Similar Hatcheries",
-                                  style: GoogleFonts.roboto(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
+                                // Balances the chevron and its right margin
+                                // (18 + 16), so the label lands in the TRUE
+                                // centre of the button. Without it the text
+                                // centres in the space left over and sits
+                                // visibly left of centre.
+                                const SizedBox(width: 34),
+                                // Expanded, so the label spans the width
+                                // between the two edges and the chevron is
+                                // pushed out to the right. Centring the pair
+                                // instead left a block of empty blue after
+                                // the chevron.
+                                //
+                                // It also bounds the text, which is what
+                                // stops the overflow this Row had — it was
+                                // 11px over.
+                                Expanded(
+                                  // Broken deliberately rather than left to
+                                  // wrap: the radius belongs on its own line,
+                                  // and where a wrap falls would otherwise
+                                  // depend on the screen width.
+                                  child: Text(
+                                    "View More Similar Hatcheries\nwithin 200 kms radius",
+                                    textAlign: TextAlign.center,
+                                    style: GoogleFonts.roboto(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
                                 Icon(
                                   _showSimilar
                                       ? Icons.keyboard_arrow_up
                                       : Icons.keyboard_arrow_down,
                                   color: Colors.white,
                                 ),
+                                // Keeps the chevron off the rounded corner
+                                // rather than jammed against the edge. Paired
+                                // with the 34 above, which is this plus the
+                                // icon's own width.
+                                const SizedBox(width: 16),
                               ],
                             ),
                           ),
@@ -347,17 +377,24 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
-                            children: List.generate(similarList.length, (index) {
+                            children: List.generate(similarList.length, (
+                              index,
+                            ) {
                               final hatchery = similarList[index];
-                              final String categoryName = resolvedCategoryName(hatchery);
-                              final String locationName = hatchery.location ?? '';
+                              final String categoryName = resolvedCategoryName(
+                                hatchery,
+                              );
+                              final String locationName =
+                                  hatchery.location ?? '';
                               final String image = hatchery.image ?? "";
                               final String? availableDate =
                                   hatchery.availableOn != null &&
-                                          hatchery.availableOn!.trim().isNotEmpty
-                                      ? hatchery.availableOn
-                                      : null;
-                              final Color statusColor = _getSimilarStatusColor(hatchery.status);
+                                      hatchery.availableOn!.trim().isNotEmpty
+                                  ? hatchery.availableOn
+                                  : null;
+                              final Color statusColor = _getSimilarStatusColor(
+                                hatchery.status,
+                              );
 
                               return Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -374,15 +411,17 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
                                     ontap: () {
                                       final hatcheryIdForApi =
                                           hatchery.uniqueId.isNotEmpty
-                                              ? hatchery.uniqueId
-                                              : hatchery.id.toString();
+                                          ? hatchery.uniqueId
+                                          : hatchery.id.toString();
                                       Navigator.pushReplacement(
                                         context,
                                         MaterialPageRoute(
                                           builder: (context) =>
                                               HatcheryCateogryScreen(
                                                 hatcheryId: hatcheryIdForApi,
-                                                hatcheryName: hatchery.hatcheryName.toString(),
+                                                hatcheryName: hatchery
+                                                    .hatcheryName
+                                                    .toString(),
                                               ),
                                         ),
                                       );
@@ -421,7 +460,6 @@ class _HatcheryCateogryScreenState extends State<HatcheryCateogryScreen> {
     if (lower == 'shortly available') return const Color(0xffF4A100);
     return const Color(0xffE31B1B);
   }
-
 }
 
 class HarcheryCardWidget extends StatefulWidget {
@@ -562,8 +600,11 @@ class _HarcheryCardWidgetState extends State<HarcheryCardWidget> {
                         ? Container(
                             color: Colors.grey.withOpacity(.1),
                             child: Center(
-                              child: Icon(Icons.image_outlined,
-                                  size: 40, color: Colors.grey[300]),
+                              child: Icon(
+                                Icons.image_outlined,
+                                size: 40,
+                                color: Colors.grey[300],
+                              ),
                             ),
                           )
                         : validImages.length == 1
@@ -580,8 +621,11 @@ class _HarcheryCardWidgetState extends State<HarcheryCardWidget> {
                                   errorBuilder: (context, _, __) => Container(
                                     color: Colors.grey.withOpacity(.1),
                                     child: Center(
-                                      child: Icon(Icons.broken_image,
-                                          size: 40, color: Colors.grey[300]),
+                                      child: Icon(
+                                        Icons.broken_image,
+                                        size: 40,
+                                        color: Colors.grey[300],
+                                      ),
                                     ),
                                   ),
                                 )
@@ -606,16 +650,16 @@ class _HarcheryCardWidgetState extends State<HarcheryCardWidget> {
                                 fit: BoxFit.cover,
                                 loadingBuilder:
                                     (context, child, loadingProgress) {
-                                  if (loadingProgress == null) return child;
-                                  return Container(
-                                    color: Colors.grey.withOpacity(.08),
-                                    child: const Center(
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                  );
-                                },
+                                      if (loadingProgress == null) return child;
+                                      return Container(
+                                        color: Colors.grey.withOpacity(.08),
+                                        child: const Center(
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                      );
+                                    },
                                 errorBuilder: (_, __, ___) => Container(
                                   color: Colors.grey.withOpacity(.1),
                                 ),
@@ -630,7 +674,9 @@ class _HarcheryCardWidgetState extends State<HarcheryCardWidget> {
                   right: 8,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 4),
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: statusColor,
                       borderRadius: BorderRadius.circular(16),
@@ -726,22 +772,26 @@ class _HarcheryCardWidgetState extends State<HarcheryCardWidget> {
                     runSpacing: 4,
                     children: widget.units
                         .where((u) => u.branch.name.isNotEmpty)
-                        .map((u) => Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: AppColors.primary.withOpacity(0.08),
-                                borderRadius: BorderRadius.circular(12),
+                        .map(
+                          (u) => Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primary.withOpacity(0.08),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Text(
+                              u.branch.name,
+                              style: GoogleFonts.roboto(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.primary,
                               ),
-                              child: Text(
-                                u.branch.name,
-                                style: GoogleFonts.roboto(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.primary,
-                                ),
-                              ),
-                            ))
+                            ),
+                          ),
+                        )
                         .toList(),
                   ),
                 ],
@@ -829,7 +879,12 @@ class _HarcheryCardWidgetState extends State<HarcheryCardWidget> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Image.asset(assetPath, width: 14, height: 14, color: AppColors.primary),
+          Image.asset(
+            assetPath,
+            width: 14,
+            height: 14,
+            color: AppColors.primary,
+          ),
           const SizedBox(width: 4),
           Flexible(
             child: Text(
@@ -954,13 +1009,15 @@ class _InlineVideoPlayerState extends State<_InlineVideoPlayer> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(
-      Uri.parse(widget.url),
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-    )..initialize().then((_) {
-        _controller.setVolume(0);
-        setState(() {});
-      });
+    _controller =
+        VideoPlayerController.networkUrl(
+            Uri.parse(widget.url),
+            videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+          )
+          ..initialize().then((_) {
+            _controller.setVolume(0);
+            setState(() {});
+          });
   }
 
   @override
@@ -1047,13 +1104,15 @@ class _FullScreenVideoState extends State<_FullScreenVideo> {
   @override
   void initState() {
     super.initState();
-    controller = VideoPlayerController.networkUrl(
-      Uri.parse(widget.url),
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-    )..initialize().then((_) {
-        setState(() {});
-        controller.play();
-      });
+    controller =
+        VideoPlayerController.networkUrl(
+            Uri.parse(widget.url),
+            videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+          )
+          ..initialize().then((_) {
+            setState(() {});
+            controller.play();
+          });
   }
 
   @override
