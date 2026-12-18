@@ -327,7 +327,8 @@ class VideoPlayerPreview extends StatefulWidget {
   State<VideoPlayerPreview> createState() => _VideoPlayerPreviewState();
 }
 
-class _VideoPlayerPreviewState extends State<VideoPlayerPreview> {
+class _VideoPlayerPreviewState extends State<VideoPlayerPreview>
+    with WidgetsBindingObserver {
   File? _thumbnail;
   bool _loading = true;
 
@@ -339,6 +340,10 @@ class _VideoPlayerPreviewState extends State<VideoPlayerPreview> {
   bool _slowNetwork = false; // last init timed out → stay on poster until net recovers
   bool _isVisible = false; // driven by VisibilityDetector
   double _visibleFraction = 0.0;
+  // Whether this subtree is still being animated — see didChangeDependencies.
+  // False means the feed is covered by a pushed route or sitting in an
+  // unselected dashboard tab, and this video must not be heard.
+  bool _ticking = true;
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   // Bumped every time we tear down the player, so late-returning async work
   // (e.g. initialize()) from a previous attempt can detect it is stale and bail.
@@ -356,11 +361,73 @@ class _VideoPlayerPreviewState extends State<VideoPlayerPreview> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadThumbnail();
     if (widget.inlinePlay) {
       _connectivitySub = Connectivity()
           .onConnectivityChanged
           .listen(_onConnectivityChanged);
+    }
+  }
+
+  /// Stop playing the moment this subtree stops being animated.
+  ///
+  /// VisibilityDetector only reports while the widget is PAINTED. Going
+  /// unpainted fires no callback at all, so it never reports 0 — which is why
+  /// the sound carried on after leaving the feed. Two cases it misses:
+  ///
+  ///  - another screen pushed on top. The feed stays mounted underneath and,
+  ///    as far as VisibilityDetector is concerned, nothing changed.
+  ///  - switching dashboard tabs. All five tabs live in one IndexedStack, so
+  ///    the Updates feed is still in the tree, merely not drawn.
+  ///
+  /// TickerMode catches both. Flutter's Overlay already wraps every route
+  /// below an opaque one in `TickerMode(enabled: false)` — the same mechanism
+  /// that stops animations behind a pushed page — and the dashboard now wraps
+  /// each IndexedStack child the same way. So one signal covers every screen
+  /// that shows this widget, with no per-screen wiring to forget.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!widget.inlinePlay) return;
+
+    final ticking = TickerMode.valuesOf(context).enabled;
+    if (ticking == _ticking) return;
+    _ticking = ticking;
+
+    if (!ticking) {
+      // Withdraw as well as release: leaving the candidate registered would
+      // let the coordinator elect this hidden tile and start it playing again.
+      ActiveVideoCoordinator.instance.withdraw(this);
+      _stopAndReleaseController();
+    } else if (_isVisible && !_slowNetwork) {
+      // Back on screen — _isVisible is still whatever the last real
+      // VisibilityDetector callback said, so this only resumes tiles that
+      // were genuinely in view when we left.
+      _requestSlot();
+    }
+  }
+
+  /// Also stop when the app itself goes away.
+  ///
+  /// Backgrounding the app paints nothing, so TickerMode cannot help here:
+  /// without this, the audio kept playing over the home screen and over
+  /// whatever the farmer opened next.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!widget.inlinePlay) return;
+
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        ActiveVideoCoordinator.instance.withdraw(this);
+        _stopAndReleaseController();
+        break;
+      case AppLifecycleState.resumed:
+        if (_isVisible && _ticking && !_slowNetwork) _requestSlot();
+        break;
     }
   }
 
@@ -378,6 +445,7 @@ class _VideoPlayerPreviewState extends State<VideoPlayerPreview> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _connectivitySub?.cancel();
     ActiveVideoCoordinator.instance.withdraw(this);
     _disposeController();
@@ -464,6 +532,11 @@ class _VideoPlayerPreviewState extends State<VideoPlayerPreview> {
   // our [play] callback if we're the most-visible candidate — this prevents a
   // race on page open where the last-fired VisibilityDetector callback wins.
   void _requestSlot() {
+    // Never while hidden. The connectivity-recovery path reaches here without
+    // consulting visibility, and starting a video the farmer cannot see is how
+    // sound arrives from nowhere.
+    if (!_ticking) return;
+
     ActiveVideoCoordinator.instance.request(
       token: this,
       fraction: _visibleFraction,

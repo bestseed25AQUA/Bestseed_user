@@ -5,7 +5,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:seedsuser/app/common/app_color.dart';
 import 'package:seedsuser/app/common/custom_toast.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/blank_meals_dialog.dart';
+import 'package:seedsuser/app/farm_management/farmer/controller/farm_controller.dart';
 import 'package:seedsuser/app/farm_management/farmer/controller/tank_controller.dart';
+import 'package:seedsuser/app/farm_management/farmer/widget/start_batch_sheet.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/farm_access_model.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/meal_row_state.dart';
 import 'package:seedsuser/app/farm_management/farmer/util/date_format.dart';
@@ -399,10 +401,72 @@ class _FeedUpdateScreenState extends State<FeedUpdateScreen> {
     return ok;
   }
 
+  /// Make sure [tank] has a stocking date, asking for one if it has none.
+  ///
+  /// Returns true when the tank has a date and the caller may carry on, false
+  /// when the farmer backed out — in which case nothing has been written.
+  ///
+  /// Reuses the same sheet that starting a crop uses, so the question is
+  /// asked in one voice wherever it comes up, and the same licence floor
+  /// applies: a farm cannot be recorded as stocked before its cover began.
+  Future<bool> _ensureStockingDate(TankModel tank) async {
+    final existing = (tank.stockingDate ?? '').trim();
+    if (existing.isNotEmpty) return true;
+
+    // The earliest date this farm's cover allows, so the picker cannot offer
+    // a day the server would refuse. Null on a free farm, which leaves the
+    // picker unbounded — the server checks regardless.
+    final farms = farmListController.farmList.value?.data ?? const [];
+    final licence = farms
+        .where((f) => f.id.toString() == widget.farmId)
+        .map((f) => f.licence)
+        .firstOrNull;
+
+    final batch = await showStartBatchSheet(
+      context,
+      tankName: tank.tankName ?? 'This tank',
+      earliestStockingDate: licence?.earliestStockingDate,
+    );
+
+    // Backed out. Nothing saved, and the meal is not recorded either.
+    if (batch == null || !mounted) return false;
+
+    final ok = await tankController.updateTankStatus(
+      status: 1,
+      tankId: tank.id.toString(),
+      farmId: widget.farmId,
+      stockingDate: batch.stockingDate,
+      feedUsedBefore: batch.feedUsedBefore,
+    );
+
+    if (!ok) {
+      CustomToast.error('Could not save the stocking date. Please try again.');
+      return false;
+    }
+
+    // Re-read, or the row on screen still has no date and the day number
+    // beside the meal would be wrong for the rest of this visit.
+    if (mounted) {
+      await tankController.getTankList(widget.farmId, silent: true);
+    }
+
+    return mounted;
+  }
+
   Future<void> _save(TankModel tank) async {
     final tankId = tank.id;
     if (tankId == null) return;
     if (tankController.isAddingTodayTankQuntity.value) return;
+
+    // A tank with no stocking date has no crop to record feed against, so the
+    // date is asked for HERE — the first moment it actually means something.
+    //
+    // It is optional when the farm is created, because a farmer often sets
+    // the ponds up before stocking them and inventing a date there only
+    // produced a figure that had to be corrected later. Feeding is different:
+    // the day number, the FCR and the whole report are counted from this
+    // date, so a meal recorded without one would be attached to nothing.
+    if (!await _ensureStockingDate(tank)) return;
 
     // The note first, and on its own terms: the meal validation below returns
     // early when nothing was fed, and a day with no feed is exactly the day a
@@ -802,45 +866,60 @@ class _FeedUpdateScreenState extends State<FeedUpdateScreen> {
                                 : Colors.grey.shade300,
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
+                        // Wrap, not Row: the two halves sit side by side when
+                        // they fit and the tank count drops to a second line
+                        // when they don't. As a Row the total was ellipsised
+                        // — "Feed added: 32…" — which hides the one number
+                        // this pill exists to show. A figure the farmer has
+                        // to open another screen to read is worse than a
+                        // taller pill.
+                        child: Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 4,
                           children: [
-                            Icon(
-                              Icons.scale_outlined,
-                              size: 16,
-                              color: recordedTotal > 0
-                                  ? AppColors.primary
-                                  : Colors.grey.shade600,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                recordedTotal > 0
-                                    ? 'Feed added: ${_formatKg(recordedTotal)} kg'
-                                    : 'No feed added yet',
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.roboto(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
+                            // Icon and total stay together on one run — the
+                            // scale icon belongs to the weight, not to the
+                            // pill as as whole.
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.scale_outlined,
+                                  size: 16,
                                   color: recordedTotal > 0
                                       ? AppColors.primary
-                                      : Colors.grey.shade700,
+                                      : Colors.grey.shade600,
                                 ),
-                              ),
-                            ),
-                            if (fedTanks > 0) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  '$fedTanks of ${visibleTanks.length} tanks',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: GoogleFonts.roboto(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade600,
+                                const SizedBox(width: 8),
+                                // Flexible so a very large total (or a big
+                                // system font) wraps inside the pill rather
+                                // than overflowing it.
+                                Flexible(
+                                  child: Text(
+                                    recordedTotal > 0
+                                        ? 'Feed added: ${_formatKg(recordedTotal)} kg'
+                                        : 'No feed added yet',
+                                    style: GoogleFonts.roboto(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: recordedTotal > 0
+                                          ? AppColors.primary
+                                          : Colors.grey.shade700,
+                                    ),
                                   ),
                                 ),
+                              ],
+                            ),
+                            if (fedTanks > 0)
+                              Text(
+                                '$fedTanks of ${visibleTanks.length} tanks',
+                                style: GoogleFonts.roboto(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade600,
+                                ),
                               ),
-                            ],
                           ],
                         ),
                       ),

@@ -719,7 +719,23 @@ class _DashboardScreenState extends State<DashboardScreen>
               index: idx,
               children: List.generate(
                 _pageBuilders.length,
-                (i) => _pageAt(i, idx),
+                // TickerMode off for the tabs that aren't showing.
+                //
+                // IndexedStack keeps every tab MOUNTED and only draws the
+                // selected one, which is what we want for state — but an
+                // undrawn tab is still a live widget, so the Updates feed's
+                // video carried on playing, audibly, from behind whichever
+                // tab the farmer switched to. Nothing in the tab itself can
+                // notice: it is never told it stopped being painted.
+                //
+                // This is the same signal Flutter's Overlay uses for routes
+                // under a pushed page, so a video widget only has to watch
+                // TickerMode to cover both cases. It also stops any other
+                // animation in a hidden tab from burning frames.
+                (i) => TickerMode(
+                  enabled: i == idx,
+                  child: _pageAt(i, idx),
+                ),
               ),
             );
           }),

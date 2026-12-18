@@ -135,7 +135,8 @@ class _ContactUsDialogState extends State<ContactUsDialog> {
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: 10.0),
                   child: Text(
-                    'Need Support? Our Helpline Is Just a Call Away',
+                    'Call us for farm creation and any '
+                    'farm-related support.',
                     textAlign: TextAlign.center,
                     style: GoogleFonts.roboto(
                       fontSize: 16,

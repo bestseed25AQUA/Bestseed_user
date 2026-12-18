@@ -6,6 +6,7 @@ import 'package:get/get.dart' hide Response;
 import 'package:seedsuser/app/common/custom_appbar.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/http.dart';
+import 'package:seedsuser/app/utils/device_headers.dart';
 import 'package:seedsuser/app/auth/view/login_screen.dart';
 import 'package:seedsuser/app/common/app_globals.dart';
 import 'package:seedsuser/app/common/force_logout_notice.dart';
@@ -128,6 +129,11 @@ Future<Map<String, String>> buildHeader() async {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
     'Authorization': 'Bearer $token',
+    // App version, phone model and OS, so the admin panel can show what each
+    // farmer is running. Read once and cached, and never throws — see
+    // DeviceHeaders. The server records them only when they CHANGE, so this
+    // costs nothing per request beyond a few bytes.
+    ...await DeviceHeaders.get(),
   };
 }
 

@@ -8,7 +8,9 @@ import 'package:seedsuser/app/common/custom_toast.dart';
 import 'package:seedsuser/app/farm_management/farmer/widget/blank_meals_dialog.dart';
 import 'package:seedsuser/app/farm_management/farmer/util/date_format.dart';
 import 'package:seedsuser/app/farm_management/farmer/util/feed_report.dart';
+import 'package:seedsuser/app/farm_management/farmer/controller/farm_controller.dart';
 import 'package:seedsuser/app/farm_management/farmer/controller/tank_controller.dart';
+import 'package:seedsuser/app/farm_management/farmer/widget/start_batch_sheet.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/farm_access_model.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/meal_row_state.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/tank_feed_history_response.dart';
@@ -328,8 +330,79 @@ class _TankFeedScreenState extends State<TankFeedScreen> {
     // by earlier work would dim a screen that has only just opened.
     _tankController.isAddingTodayTankQuntity(false);
 
-    _tankController.getTankHistory(widget.tankId);
+    _tankController.getTankHistory(widget.tankId).then((_) => _askForStockingDateIfMissing());
     super.initState();
+  }
+
+  /// Asked once, the moment an unstocked tank is opened.
+  ///
+  /// A tank with no stocking date shows an empty screen — no days, no age, no
+  /// meal boxes — and nothing on it explains why or what to do. Rather than
+  /// leave the farmer looking at a blank card, the question is put to them
+  /// here: when did you stock this pond?
+  ///
+  /// Only ever asked when the date is genuinely missing, so a normal tank
+  /// opens straight onto its history as before. Dismissing it is allowed —
+  /// a farmer may simply be looking — and the same question comes back when
+  /// they try to record a meal, which is the point it cannot be skipped.
+  bool _askedForDate = false;
+
+  Future<void> _askForStockingDateIfMissing() async {
+    if (!mounted || _askedForDate) return;
+
+    final history = _tankController.tankHistoryData.value;
+
+    // Still loading, or the request failed — say nothing rather than
+    // prompting on a screen whose state we do not know.
+    if (history == null) return;
+    if ((history.stockingDate ?? '').trim().isNotEmpty) return;
+
+    // Recording feed is what the date unlocks, so somebody who cannot record
+    // feed is not the person to ask.
+    if (!widget.access.canCreate && !widget.access.canEdit) return;
+
+    _askedForDate = true;
+
+    // The farm this tank belongs to — needed to save, and not passed to this
+    // screen. Read from the tank list the previous screen already loaded.
+    final farmId = _tankController.farmList.value?.data
+        ?.where((t) => t.id.toString() == widget.tankId)
+        .map((t) => t.farmId?.toString())
+        .firstOrNull;
+
+    if (farmId == null || !mounted) return;
+
+    final farms = farmListController.farmList.value?.data ?? const [];
+    final licence = farms
+        .where((f) => f.id.toString() == farmId)
+        .map((f) => f.licence)
+        .firstOrNull;
+
+    final batch = await showStartBatchSheet(
+      context,
+      tankName: widget.tankName,
+      earliestStockingDate: licence?.earliestStockingDate,
+    );
+
+    if (batch == null || !mounted) return;
+
+    final ok = await _tankController.updateTankStatus(
+      status: 1,
+      tankId: widget.tankId,
+      farmId: farmId,
+      stockingDate: batch.stockingDate,
+      feedUsedBefore: batch.feedUsedBefore,
+    );
+
+    if (!mounted) return;
+
+    if (!ok) {
+      CustomToast.error('Could not save the stocking date. Please try again.');
+      return;
+    }
+
+    // Re-read, so the day cards and the age appear without a manual refresh.
+    await _tankController.getTankHistory(widget.tankId, silent: true);
   }
 
   /// Save every filled line on one day's card.

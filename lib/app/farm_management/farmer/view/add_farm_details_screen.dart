@@ -11,6 +11,8 @@ import 'package:seedsuser/app/common/custom_button.dart';
 import 'package:seedsuser/app/common/custom_network_image.dart';
 import 'package:seedsuser/app/common/custom_toast.dart';
 import 'package:seedsuser/app/farm_management/farmer/controller/farm_controller.dart';
+import 'package:seedsuser/app/farm_management/farmer/controller/tank_controller.dart';
+import 'package:seedsuser/app/farm_management/farmer/widget/delete_tank_dialog.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/farm_list_model.dart';
 import 'package:seedsuser/app/farm_management/farmer/model/tank_list_model.dart';
 import 'package:seedsuser/app/farm_management/farmer/view/farm_management_screen.dart';
@@ -83,6 +85,13 @@ class _AddFarmerDetailsFormScreenState
   /// Keyed by id rather than position so a reload cannot shuffle one tank's
   /// typed figure onto another.
   final Map<int, TextEditingController> _existingDates = {};
+
+  /// Shared, not a fresh instance: the farm screen behind this one reads the
+  /// same tank list, and a second controller would leave it stale after a
+  /// delete.
+  final TankController _tankController = Get.isRegistered<TankController>()
+      ? Get.find<TankController>()
+      : Get.put(TankController());
   final Map<int, TextEditingController> _existingFeedUsed = {};
 
   TextEditingController _existingDateController(TankModel tank) =>
@@ -615,12 +624,14 @@ class _AddFarmerDetailsFormScreenState
                       for (int i = 0; i < rowCount; i++) {
                         final label = 'Tank ${startNumber + i + 1}';
 
-                        if (_tankDate(i) == null) {
-                          CustomToast.show(
-                            message: "Select the stocking date for $label",
-                          );
-                          return;
-                        }
+                        // A tank with no stocking date is allowed through.
+                        // The date is asked for when the tank is opened or
+                        // fed, which is the first moment it means anything.
+                        //
+                        // Nothing below applies to such a tank either: with
+                        // no date there is no "past" to account for and so no
+                        // prior-feed figure to check.
+                        if (_tankDate(i) == null) continue;
 
                         if (!_tankIsPast(i)) continue;
 
@@ -992,6 +1003,35 @@ class _AddFarmerDetailsFormScreenState
     return dates.isEmpty ? '' : dates.first;
   }
 
+  /// Remove an inactive tank, after asking.
+  ///
+  /// The delete is SOFT on the server — the rows stay and support can restore
+  /// the tank — which is why the dialog says so. A farmer who thinks delete
+  /// is final keeps tanks they do not want.
+  Future<void> _deleteExistingTank(TankModel tank) async {
+    final name = (tank.tankName ?? '').trim().isEmpty
+        ? 'this tank'
+        : tank.tankName!.trim();
+
+    if (!await confirmDeleteTank(context, name)) return;
+    if (!mounted) return;
+
+    final ok = await _tankController.deleteTank(
+      tankId: tank.id.toString(),
+      farmId: widget.farmData!.id.toString(),
+    );
+
+    if (!ok || !mounted) return;
+
+    // Drop it from the form's own copy, or the row stays on screen until the
+    // screen is reopened — and its date controller would still be submitted
+    // with the next save.
+    setState(() {
+      _existingTanks.removeWhere((t) => t.id == tank.id);
+      _existingDates.remove(tank.id);
+    });
+  }
+
   /// The tanks the farm already has, read-only.
   ///
   /// Listed so the farmer can see what is there before adding to it, and so
@@ -1052,6 +1092,29 @@ class _AddFarmerDetailsFormScreenState
                           ),
                         ),
                       ],
+
+                      const Spacer(),
+
+                      // INACTIVE tanks only.
+                      //
+                      // A running crop is somebody's current work: removing
+                      // it would take its feed out of the farm's totals
+                      // mid-season and leave the store reading wrong. The
+                      // server refuses it too, so a stale screen cannot do it
+                      // either — this just keeps the offer honest.
+                      if (tank.status != 1)
+                        InkWell(
+                          onTap: () => _deleteExistingTank(tank),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: Colors.red.shade400,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -1071,6 +1134,10 @@ class _AddFarmerDetailsFormScreenState
                             _buildTextField(
                               controller: _existingDateController(tank),
                               hint: "Select date",
+                              // Optional — see the new-tank field below for
+                              // why. The column is nullable and the API
+                              // validates it as `nullable|date`.
+                              isRequired: false,
                               readOnly: true,
                               dense: true,
                               onTap: () => _pickExistingDate(tank),
@@ -1319,6 +1386,16 @@ class _AddFarmerDetailsFormScreenState
                         _buildTextField(
                           controller: _tankDates[i],
                           hint: "Select date",
+                          // Optional. A farmer often sets the farm up before
+                          // the ponds are stocked — the date is simply not
+                          // known yet, and demanding one here produced either
+                          // a blocked form or an invented date that then had
+                          // to be corrected.
+                          //
+                          // Asked for later instead, at the moment it starts
+                          // to matter: opening the tank or recording a meal.
+                          // Until then the tank sits there with no crop.
+                          isRequired: false,
                           readOnly: true,
                           dense: true,
                           onTap: () => _pickTankDate(i),

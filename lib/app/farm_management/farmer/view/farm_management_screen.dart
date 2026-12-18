@@ -389,6 +389,11 @@ class _FarmManagementScreenState extends State<FarmManagementScreen> {
               return SizedBox(
                 height: MediaQuery.of(context).size.height * 0.45,
                 child: FarmEmptyState(
+                  // The farmer, not Icons.agriculture — that glyph is a
+                  // TRACTOR, which belongs to arable farming rather than a
+                  // screen about shrimp and fish ponds. Kept as the fallback
+                  // in case the asset ever goes missing.
+                  imageAsset: 'assets/images/farmer.png',
                   icon: Icons.agriculture_rounded,
                   title: 'No farms yet',
                   message:
@@ -923,6 +928,18 @@ class FarmCard extends StatelessWidget {
                                   ),
                                   stockingDate: farm.stockingDate,
                                   store: farm.store,
+                                  // What is LEFT, which is what the edit form
+                                  // puts in the Store box.
+                                  //
+                                  // This FarmData is assembled by hand rather
+                                  // than coming from the API, and this field
+                                  // was simply left out — so the form fell
+                                  // back to the raw `store`, the total ever
+                                  // put in. A farm holding 4,850 of its
+                                  // original 5,000 opened the form reading
+                                  // 5,000, and saving it put the 150 already
+                                  // fed back into the shed.
+                                  remainingStore: farm.remainingStore,
                                   noOfTanks: farm.noOfTanks,
                                   // The real field. It used to read
                                   // `farm.feedUsed`, which happened to hold the

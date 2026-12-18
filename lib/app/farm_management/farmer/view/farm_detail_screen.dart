@@ -4,8 +4,6 @@ import 'package:get/get.dart';
 import 'package:seedsuser/app/common/safe_back.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:seedsuser/app/common/app_color.dart';
-import 'package:seedsuser/app/help/contact_labels.dart';
-import 'package:seedsuser/app/help/help_contact_service.dart';
 import 'package:seedsuser/app/common/app_globals.dart';
 import 'package:seedsuser/app/common/custom_toast.dart';
 import 'package:seedsuser/app/common/refresh_button.dart';
@@ -284,35 +282,11 @@ class _FarmTankListScreenState extends State<FarmTankListScreen> {
     if (_lowFeedWarned) return;
     _lowFeedWarned = true;
 
-    await showFeedLowAlert(
-      context,
-      remainingKgs: limit,
-      // Straight to the dialler, with the Farm Management Help number the
-      // admin panel holds.
-      //
-      // It used to close this alert and open the Contact Us dialog — a second
-      // popup asking which way you wanted to get in touch, when the farmer has
-      // already said so by pressing "Contact Dealer". One tap, one call.
-      onContactDealer: () async {
-        Navigator.of(context).pop();
-
-        final phone = await helpPhoneFor(ContactLabels.farmManagementHelp);
-
-        if (phone == null) {
-          CustomToast.error('No dealer number has been set yet.');
-          return;
-        }
-
-        final opened = await launchHelpCall(phone);
-
-        // Said plainly rather than silently: a button that does nothing reads
-        // as a broken app, and the number is worth showing so it can be dialled
-        // by hand.
-        if (!opened) {
-          CustomToast.error('Could not open the dialler. Call $phone.');
-        }
-      },
-    );
+    // The alert now just closes. It used to dial the Farm Management Help
+    // number, but this is a reminder to refill the shed, not a reason to ring
+    // anyone — and a farmer who does want to call has Contact Us on the
+    // screen behind it.
+    await showFeedLowAlert(context, remainingKgs: limit);
   }
 
   @override

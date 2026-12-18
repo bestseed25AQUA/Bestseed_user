@@ -68,6 +68,11 @@ class FarmData {
     this.stockingDate,
     this.noOfTanks,
     this.store,
+    // What is LEFT. `fromJson` has always read it; the constructor did not
+    // take it, so anywhere that builds a FarmData by hand — the edit-farm
+    // route from the farm card — silently produced one with no remainder and
+    // the form fell back to the raw `store`.
+    this.remainingStore,
     this.lowFeedLimit,
     this.images,
     this.totalFeedUsed,

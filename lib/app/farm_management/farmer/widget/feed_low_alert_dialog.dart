@@ -6,12 +6,10 @@ import 'package:seedsuser/app/common/app_color.dart';
 class FeedLowAlertDialog extends StatelessWidget {
   /// Remaining feed in the store, in kilograms.
   final num remainingKgs;
-  final VoidCallback onContactDealer;
 
   const FeedLowAlertDialog({
     super.key,
     required this.remainingKgs,
-    required this.onContactDealer,
   });
 
   @override
@@ -68,7 +66,11 @@ class FeedLowAlertDialog extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: onContactDealer,
+                // Just closes. This was "Contact Dealer", which dialled the
+                // Farm Management Help number — but the alert is a reminder
+                // to refill, not a reason to ring anyone, and a farmer who
+                // wants to call has Contact Us on the screen behind it.
+                onPressed: () => Navigator.of(context).pop(),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   elevation: 0,
@@ -78,7 +80,7 @@ class FeedLowAlertDialog extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  'Contact Dealer',
+                  'Close',
                   style: GoogleFonts.roboto(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -98,13 +100,9 @@ class FeedLowAlertDialog extends StatelessWidget {
 Future<void> showFeedLowAlert(
   BuildContext context, {
   required num remainingKgs,
-  required VoidCallback onContactDealer,
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => FeedLowAlertDialog(
-      remainingKgs: remainingKgs,
-      onContactDealer: onContactDealer,
-    ),
+    builder: (_) => FeedLowAlertDialog(remainingKgs: remainingKgs),
   );
 }

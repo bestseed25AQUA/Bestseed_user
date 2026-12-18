@@ -19,10 +19,10 @@ class NetworkConfig {
   // on :8100 — where nothing listens at all — while images were on :8000, so
   // every request failed before it left the device.
   static const baseURL = "https://aqua.bestseed.in/api";
-  //   "http://10.115.132.125:8000/api";
+  //   "http://192.168.1.5:8000/api";
   //   "https://lemonchiffon-dragonfly-369328.hostingersite.com/api";
   static const imageURL = "https://aqua.bestseed.in";
-  //   "http://10.115.132.125:8000";
+  //   "http://192.168.1.5:8000";
   //   "https://lemonchiffon-dragonfly-369328.hostingersite.com";
 
   // Other environments, kept for switching back:

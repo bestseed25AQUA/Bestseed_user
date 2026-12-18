@@ -445,9 +445,63 @@ class TankController extends GetxController {
     return false;
   }
 
+  RxBool isDeletingTank = false.obs;
+
+  /// Remove a tank — a SOFT delete on the server.
+  ///
+  /// Nothing is destroyed. The tank's feed and history stay, and support can
+  /// put it back from the admin panel. The server refuses an active tank, so
+  /// a stale screen cannot close somebody's running crop.
+  ///
+  /// Returns true when it was deleted.
+  Future<bool> deleteTank({
+    required String tankId,
+    required String farmId,
+  }) async {
+    if (isDeletingTank.value) return false;
+
+    try {
+      isDeletingTank.value = true;
+
+      final response = await postRequest(
+        endPoint: "${NetworkConfig.baseURL}/farmer/tank/delete",
+        headers: await buildHeader(),
+        body: {'tank_id': tankId},
+      );
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        // The list behind this screen still holds the deleted tank.
+        await getTankList(farmId, silent: true);
+        CustomToast.success('Tank deleted');
+        return true;
+      }
+
+      // The server's own sentence — "This tank is active. Harvest it first"
+      // is the one message a farmer can act on.
+      CustomToast.error(
+        _serverMessage(response.body) ?? 'Could not delete the tank',
+      );
+    } catch (e) {
+      CustomToast.error('Could not delete the tank');
+    } finally {
+      isDeletingTank.value = false;
+    }
+
+    return false;
+  }
+
   Future<void> getTankHistory(String tankId, {bool silent = false}) async {
     try {
       if (!silent) isTankHistoryLoading.value = true;
+
+      // Drop whatever the LAST tank left here.
+      //
+      // Only a 2xx replaces this value, so a tank the server could not answer
+      // for went on showing the previous tank's dates and day count — opening
+      // an unstocked Tank 3 after Tank 2 read "17 days done" and listed every
+      // day back to Tank 2's stocking. Cleared up front so a failure shows
+      // nothing rather than someone else's crop.
+      tankHistoryData.value = null;
       final response = await postRequest(
         endPoint: "${NetworkConfig.baseURL}/farmer/tank-feed-history",
         headers: await buildHeader(),

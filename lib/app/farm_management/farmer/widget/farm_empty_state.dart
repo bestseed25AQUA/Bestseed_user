@@ -12,6 +12,17 @@ class FarmEmptyState extends StatelessWidget {
   final String title;
   final String message;
 
+  /// An illustration to show INSTEAD of [icon].
+  ///
+  /// Material has no glyph for a farmer, and the nearest one —
+  /// `Icons.agriculture` — is a tractor, which says arable farming to a
+  /// screen about shrimp ponds. A drawn farmer reads as the right trade at a
+  /// glance and matches the artwork used in the announcements.
+  ///
+  /// [icon] stays required so the other empty states, whose glyphs are not
+  /// about farming at all, carry on unchanged.
+  final String? imageAsset;
+
   /// Optional call to action. Both must be supplied for the button to show.
   final String? actionLabel;
   final VoidCallback? onAction;
@@ -21,6 +32,7 @@ class FarmEmptyState extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.message,
+    this.imageAsset,
     this.actionLabel,
     this.onAction,
   });
@@ -42,7 +54,21 @@ class FarmEmptyState extends StatelessWidget {
                 color: AppColors.primary.withValues(alpha: 0.08),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 56, color: AppColors.primary),
+              child: imageAsset == null
+                  ? Icon(icon, size: 56, color: AppColors.primary)
+                  : Image.asset(
+                      imageAsset!,
+                      width: 56,
+                      height: 56,
+                      fit: BoxFit.contain,
+                      // Not tinted: the drawing is already coloured, and
+                      // forcing it to one colour would flatten it into a
+                      // silhouette.
+                      // A missing asset must not leave a blank circle — the
+                      // glyph is still a sensible thing to show.
+                      errorBuilder: (_, _, _) =>
+                          Icon(icon, size: 56, color: AppColors.primary),
+                    ),
             ),
             const SizedBox(height: 20),
             Text(

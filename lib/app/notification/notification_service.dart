@@ -13,6 +13,9 @@ import 'package:seedsuser/app/auth/view/login_screen.dart';
 import 'package:seedsuser/app/booking/view/booking_detail_screen.dart';
 import 'package:seedsuser/app/common/force_logout_notice.dart';
 import 'package:seedsuser/app/common/local_storage.dart';
+import 'package:seedsuser/app/farm_management/farmer/controller/farm_controller.dart';
+import 'package:seedsuser/app/farm_management/farmer/view/farm_detail_screen.dart';
+import 'package:seedsuser/app/farm_management/farmer/view/farm_management_screen.dart';
 import 'package:seedsuser/app/notification/notification_details_screen.dart';
 import 'package:seedsuser/app/rating/rating_prompt_service.dart';
 import 'package:seedsuser/app/utils/network_config.dart';
@@ -468,6 +471,19 @@ class NotificationService {
         _openBookingDetail(data);
         break;
 
+      case 'feed_reminder':
+      case 'low_feed':
+      // 'low_feed_limit' is what the in-app popup's endpoint has always
+      // written to the notification centre; kept so those stored rows open
+      // the farm too, not just the new pushes.
+      case 'low_feed_limit':
+        // "Nobody has fed this farm today", or "this farm's store is low" —
+        // both belong on that farm's tank list, which is where the meal is
+        // recorded and where the store is edited. The farm id travels in the
+        // payload.
+        _openFarmTanks(data);
+        break;
+
       default:
         // A booking id is enough to know where to go, even if the type string
         // is one this build doesn't recognise — better than dropping the tap.
@@ -477,6 +493,76 @@ class NotificationService {
           print('Unknown notification type: $type');
         }
     }
+  }
+
+  /// Open a farm's tank list from a notification payload.
+  ///
+  /// The reminder carries `farm_id`, but the screen also needs the farmer's
+  /// ACCESS to that farm — a partner with view-only access must not be shown
+  /// controls the server will refuse. That lives on the farm list, so the list
+  /// is fetched (or reused) and the farm found in it.
+  ///
+  /// Falls back to the Farm Management list when the farm cannot be resolved:
+  /// the access may have been revoked, the farm deleted, or the request may
+  /// have failed. Landing on the list is still somewhere sensible — far better
+  /// than a tap that appears to do nothing.
+  static Future<void> _openFarmTanks(Map<String, dynamic> data) async {
+    final farmId = data['farm_id']?.toString().trim() ?? '';
+
+    if (farmId.isEmpty) {
+      Get.to(() => const FarmManagementScreen());
+      return;
+    }
+
+    try {
+      // Only fetch when the list is empty — the app is usually opening cold
+      // from a tray tap, but a tap while it is already running should not
+      // refetch what is on screen.
+      if ((farmListController.farmList.value?.data ?? []).isEmpty) {
+        await farmListController.fetchFarmList();
+      }
+
+      final farms = farmListController.farmList.value?.data ?? [];
+      final match = farms.where((f) => f.id.toString() == farmId).firstOrNull;
+
+      if (match == null) {
+        Get.to(() => const FarmManagementScreen());
+        return;
+      }
+
+      // Put the farm list on the stack FIRST, so the tank screen has somewhere
+      // sensible to go back to. A tray tap opens the app with only the home
+      // screen below, so without this the back button jumps straight home —
+      // past the list the farmer almost certainly wants next.
+      _pushFarmListIfNeeded();
+
+      Get.to(
+        () => FarmTankListScreen(
+          farmId: match.id.toString(),
+          // The payload's name is what the farmer was shown in the tray; the
+          // list's is authoritative if the farm has since been renamed.
+          farmName: match.farmName ?? data['farm_name']?.toString() ?? 'Farm',
+          access: match.access,
+        ),
+        // Tapping a reminder for farm B while already viewing farm A is the
+        // same route; GetX would otherwise swallow the navigation.
+        preventDuplicates: false,
+      );
+    } catch (e) {
+      print('feed_reminder: could not open farm $farmId: $e');
+      Get.to(() => const FarmManagementScreen());
+    }
+  }
+
+  /// Push the Farm Management list unless it is already the current screen.
+  ///
+  /// Used as the back-stop under a screen opened from a notification: popping
+  /// then lands on the farm list instead of the home screen. Skipped when the
+  /// farmer is already standing on the list, which would otherwise leave two
+  /// copies of it to pop through.
+  static void _pushFarmListIfNeeded() {
+    if (Get.currentRoute.contains('FarmManagementScreen')) return;
+    Get.to(() => const FarmManagementScreen());
   }
 
   /// Booking id out of a notification payload, or null if there isn't a usable
