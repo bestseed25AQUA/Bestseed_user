@@ -38,6 +38,45 @@ class TankModel {
   int? id;
   int? farmId;
   String? tankName;
+
+  /// 'A'..'D' on a farm split into sections; null on an ordinary farm.
+  String? section;
+
+  /// What this tank is CALLED — "Section B Tank3", or just "Tank3".
+  ///
+  /// Comes from the server, which builds it from the same two fields, so the
+  /// app, the admin panel and the PDF report can never disagree about what a
+  /// pond is called. Falls back to the plain name for an older API that does
+  /// not send it.
+  String? displayName;
+
+  /// The label to put on screen. Prefers what the server computed, and
+  /// builds the same thing locally if an older response omitted it — so a
+  /// tank is never shown as a bare number on a farm that has sections.
+  /// Whether this tank can be deleted without closing someone's crop.
+  ///
+  /// Mirrors Tank::isRemovable() on the server: a finished crop, or a pond
+  /// that was listed but never stocked. An ACTIVE tank with a stocking date
+  /// is somebody's current work and the server refuses it.
+  bool get isRemovable => status != 1 || (stockingDate ?? '').trim().isEmpty;
+
+  String get label {
+    final shown = displayName?.trim() ?? '';
+    if (shown.isNotEmpty) return shown;
+
+    final name = (tankName ?? '').trim().isEmpty ? 'Tank' : tankName!.trim();
+    final sec = section?.trim() ?? '';
+    if (sec.isEmpty) return name;
+
+    // Same shape as Tank::label() on the server: the section letter sits
+    // next to the number, so 'Tank1' in Section B reads 'Tank-B1'.
+    final match = RegExp(r'^(.*?)\s*(\d+)\s*$').firstMatch(name);
+    if (match == null) return '$name-$sec';
+
+    final stem = match.group(1)!.trim();
+    return '${stem.isEmpty ? 'Tank' : stem}-$sec${match.group(2)}';
+  }
+
   int? status;
   int? store;
   String? totalFeedUsed;
@@ -109,6 +148,8 @@ class TankModel {
     this.id,
     this.farmId,
     this.tankName,
+    this.section,
+    this.displayName,
     this.status,
     this.store,
     this.totalFeedUsed,
@@ -150,6 +191,12 @@ class TankModel {
         id: _whole(json["id"]),
         farmId: _whole(json["farm_id"]),
         tankName: json["tank_name"]?.toString() ?? "",
+        section: (json["section"]?.toString().trim().isEmpty ?? true)
+            ? null
+            : json["section"].toString().trim(),
+        displayName: (json["display_name"]?.toString().trim().isEmpty ?? true)
+            ? null
+            : json["display_name"].toString().trim(),
         status: _whole(json["status"]),
         store: _whole(json["store"]),
         totalFeedUsed: _decimal(json["total_feed_used"]),
@@ -198,6 +245,8 @@ class TankModel {
     "id": id,
     "farm_id": farmId,
     "tank_name": tankName,
+    "section": section,
+    "display_name": displayName,
     "status": status,
     "store": store,
     "total_feed_used": totalFeedUsed,

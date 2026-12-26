@@ -27,6 +27,11 @@ class FarmData {
   int? farmerId;
   String? stockingDate;
   int? noOfTanks;
+
+  /// How many sections the farm is laid out in — null or 1 for an ordinary
+  /// farm, 2 to 4 when it is split. The edit form reads it to decide whether
+  /// to ask for tanks section by section.
+  int? sectionsCount;
   String? store;
   String? lowFeedLimit;
   FarmImages? images;
@@ -67,6 +72,7 @@ class FarmData {
     this.farmerId,
     this.stockingDate,
     this.noOfTanks,
+    this.sectionsCount,
     this.store,
     // What is LEFT. `fromJson` has always read it; the constructor did not
     // take it, so anywhere that builds a FarmData by hand — the edit-farm
@@ -85,6 +91,9 @@ class FarmData {
     farmerId = json['farmer_id'];
     stockingDate = json['stocking_date'];
     noOfTanks = json['no_of_tanks'];
+    sectionsCount = json['sections_count'] == null
+        ? null
+        : int.tryParse('${json['sections_count']}');
     totalFeedUsed = num.tryParse('${json['total_feed_used'] ?? 0}') ?? 0;
     feedUsedBefore = json['feed_used_before'] == null
         ? null
@@ -110,6 +119,7 @@ class FarmData {
       "farmer_id": farmerId,
       "stocking_date": stockingDate,
       "no_of_tanks": noOfTanks,
+      "sections_count": sectionsCount,
       "store": store,
       "active_count": activeCount,
       "inactive_count": inactiveCount,

@@ -424,7 +424,7 @@ class _FeedUpdateScreenState extends State<FeedUpdateScreen> {
 
     final batch = await showStartBatchSheet(
       context,
-      tankName: tank.tankName ?? 'This tank',
+      tankName: (tank.tankName ?? '').trim().isEmpty ? 'This tank' : tank.label,
       earliestStockingDate: licence?.earliestStockingDate,
     );
 
@@ -636,6 +636,40 @@ class _FeedUpdateScreenState extends State<FeedUpdateScreen> {
       widget.farmId,
       silent: true,
       date: _dateParam,
+    );
+  }
+
+  /// 'Section A' rule, centred, matching the tank grid on the farm screen.
+  ///
+  /// Only drawn above the first tank of each section — an ordinary farm has no
+  /// section on any tank, so its list is left exactly as it was.
+  Widget _sectionHeader(String section) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10, top: 2),
+      child: Row(
+        children: [
+          Expanded(child: Divider(color: Colors.grey.shade300, height: 1)),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              'Section $section',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.roboto(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Divider(color: Colors.grey.shade300, height: 1)),
+        ],
+      ),
     );
   }
 
@@ -936,43 +970,60 @@ class _FeedUpdateScreenState extends State<FeedUpdateScreen> {
                     itemBuilder: (context, index) {
                       final tank = visibleTanks[index];
                       final tankId = tank.id ?? 0;
+                      final section = (tank.section ?? '').trim();
+                      // The API hands the tanks back ordered by section, so a
+                      // change from the tank before is the start of a new one.
+                      final showHeader =
+                          section.isNotEmpty &&
+                          (index == 0 ||
+                              (visibleTanks[index - 1].section ?? '').trim() !=
+                                  section);
 
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 16),
-                        child: FeedUpdateCard(
-                          tankName: tank.tankName ?? "",
-                          dayInfo: "${_dayFor(tank)} Day",
-                          rows: _rowsFor(tank),
-                          // _noteFor FIRST: it refreshes _savedNotes from the
-                          // server copy, and reading the baseline before that
-                          // would hand the card the previous fetch's note.
-                          noteController: _noteFor(tank),
-                          savedNote: _savedNotes[tank.id ?? 0] ?? '',
-                          // Writing a note goes with recording feed: create
-                          // OR edit. This screen only ever lists ACTIVE tanks,
-                          // so there is no finished-crop case here.
-                          canEditNote:
-                              widget.access.canCreate || widget.access.canEdit,
-                          totalQuantity: tank.todaysQuantity,
-                          isSaving:
-                              tankController.isAddingTodayTankQuntity.value,
-                          onSave: () => _save(tank),
-                          // Null hides the control: the endpoints behind them
-                          // require create and delete access respectively, and
-                          // a button that can only come back 403 is worse than
-                          // no button.
-                          // Same rule as saving one: create OR edit.
-                          onAddRow:
-                              widget.access.canCreate || widget.access.canEdit
-                              ? () => _addRow(tank)
-                              : null,
-                          onRemoveRow: (i) => _removeRow(tank, i),
-                          // delete OR edit, matching the endpoint — see the
-                          // tank history screen for why.
-                          onDeleteRow:
-                              widget.access.canDelete || widget.access.canEdit
-                              ? (row) => _deleteRow(tankId, row)
-                              : null,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (showHeader) _sectionHeader(section),
+                            FeedUpdateCard(
+                              tankName: tank.label,
+                              dayInfo: "${_dayFor(tank)} Day",
+                              rows: _rowsFor(tank),
+                              // _noteFor FIRST: it refreshes _savedNotes from the
+                              // server copy, and reading the baseline before that
+                              // would hand the card the previous fetch's note.
+                              noteController: _noteFor(tank),
+                              savedNote: _savedNotes[tank.id ?? 0] ?? '',
+                              // Writing a note goes with recording feed: create
+                              // OR edit. This screen only ever lists ACTIVE tanks,
+                              // so there is no finished-crop case here.
+                              canEditNote:
+                                  widget.access.canCreate ||
+                                  widget.access.canEdit,
+                              totalQuantity: tank.todaysQuantity,
+                              isSaving:
+                                  tankController.isAddingTodayTankQuntity.value,
+                              onSave: () => _save(tank),
+                              // Null hides the control: the endpoints behind them
+                              // require create and delete access respectively, and
+                              // a button that can only come back 403 is worse than
+                              // no button.
+                              // Same rule as saving one: create OR edit.
+                              onAddRow:
+                                  widget.access.canCreate ||
+                                      widget.access.canEdit
+                                  ? () => _addRow(tank)
+                                  : null,
+                              onRemoveRow: (i) => _removeRow(tank, i),
+                              // delete OR edit, matching the endpoint — see the
+                              // tank history screen for why.
+                              onDeleteRow:
+                                  widget.access.canDelete ||
+                                      widget.access.canEdit
+                                  ? (row) => _deleteRow(tankId, row)
+                                  : null,
+                            ),
+                          ],
                         ),
                       );
                     },

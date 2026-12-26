@@ -52,6 +52,62 @@ class _AddFarmerDetailsFormScreenState
 
   final List<int> tankOptions = List.generate(50, (i) => i + 1);
 
+  // ── Sections ───────────────────────────────────────────────────────────
+  //
+  // A small farm is one flat list of ponds. A bigger one is laid out in
+  // blocks, and the farmer says "Section B, tank 3" — not "tank 11". When
+  // [_sectionsCount] is null this screen behaves exactly as it always has;
+  // nothing below runs.
+  //
+  // The tank controllers stay ONE flat list either way. Every per-tank
+  // helper on this screen — the date, the day count, the prior-feed box —
+  // is written against a flat index, and splitting the lists per section
+  // would mean rewriting all of them for a change that is only about how
+  // the rows are grouped on screen.
+
+  /// null = single section (the default). 2, 3 or 4 when split.
+  int? _sectionsCount;
+
+  /// How many tanks each section holds, in order: `[5, 3]` is A=5, B=3.
+  /// Null entries are sections the farmer has not filled in yet.
+  final List<int?> _sectionTankCounts = [];
+
+  /// Section letters this farm uses — `['A','B']` for two.
+  List<String> get _sectionLetters => _sectionsCount == null
+      ? const []
+      : List.generate(_sectionsCount!, (i) => String.fromCharCode(65 + i));
+
+  /// Tanks across every section, which is what the farm's own count is.
+  int get _sectionedTankTotal =>
+      _sectionTankCounts.fold(0, (sum, n) => sum + (n ?? 0));
+
+  /// Flat index of the FIRST tank of section [sectionIndex].
+  ///
+  /// The controllers are one list, so section B's first tank is not index 0
+  /// but index "everything in A". This is the only place that arithmetic
+  /// lives.
+  int _sectionOffset(int sectionIndex) {
+    var offset = 0;
+    for (var i = 0; i < sectionIndex && i < _sectionTankCounts.length; i++) {
+      offset += _sectionTankCounts[i] ?? 0;
+    }
+    return offset;
+  }
+
+  /// Which section letter flat tank [index] belongs to, or null when the
+  /// farm has no sections. Used when building the payload.
+  String? _sectionForFlatIndex(int index) {
+    if (_sectionsCount == null) return null;
+
+    var start = 0;
+    for (var i = 0; i < _sectionTankCounts.length; i++) {
+      final end = start + (_sectionTankCounts[i] ?? 0);
+      if (index >= start && index < end) return _sectionLetters[i];
+      start = end;
+    }
+    return null;
+  }
+
   // ── Per-tank stocking dates and prior feed ─────────────────────────────
   //
   // Tanks are stocked as ponds are prepared, not all on one day, so each
@@ -61,6 +117,15 @@ class _AddFarmerDetailsFormScreenState
   //
   // Two parallel lists rather than a list of objects: the text controllers
   // have to outlive rebuilds, and resizing them together is the whole job.
+
+  /// Which section each ADDED row belongs to, parallel to [_tankDates].
+  ///
+  /// Only used when editing a sectioned farm — on create the section comes
+  /// from where the row sits in the flat list, via [_sectionForFlatIndex],
+  /// because the per-section counts decide that outright. Here the farmer
+  /// taps + on one card at a time, so each row has to remember its own.
+  /// Null throughout on an ordinary farm.
+  final List<String?> _newTankSections = [];
 
   /// `yyyy-MM-dd` per tank. Empty until the farmer picks one.
   ///
@@ -176,10 +241,103 @@ class _AddFarmerDetailsFormScreenState
   /// Where the numbering for a newly added tank starts.
   int get _existingTankCount => _existingTanks.length;
 
+  // ── Sections while editing ─────────────────────────────────────────────
+  //
+  // The farm is already split; the form's job is to show each section with
+  // the tanks it holds and let the farmer add to one of them. The layout
+  // itself is not changed here — splitting an existing farm is an admin job,
+  // and the count can only ever go up.
+
+  /// The letters this farm uses, taking the farm's own count and whatever the
+  /// tanks actually carry, whichever reaches further.
+  ///
+  /// Both, rather than the count alone: a farm whose count says 2 but whose
+  /// tanks sit in A, B and C would otherwise hide every tank in C.
+  List<String> get _editSectionLetters {
+    final letters = <String>{..._sectionLetters};
+
+    for (final tank in _existingTanks) {
+      final section = (tank.section ?? '').trim();
+      if (section.isNotEmpty) letters.add(section.toUpperCase());
+    }
+
+    final sorted = letters.toList()..sort();
+    return sorted;
+  }
+
+  /// The farm's current tanks in section [letter], in the order the API sent
+  /// them — which is already section, then id.
+  List<TankModel> _existingTanksIn(String letter) => _existingTanks
+      .where((t) => (t.section ?? '').trim().toUpperCase() == letter)
+      .toList();
+
+  /// Tanks the farm already has that belong to no section at all.
+  ///
+  /// Should be empty on a sectioned farm — converting one moves every tank
+  /// into Section A — but they are shown rather than dropped, because a tank
+  /// the form hides is a tank the farmer cannot correct.
+  List<TankModel> get _existingTanksWithoutSection =>
+      _existingTanks.where((t) => (t.section ?? '').trim().isEmpty).toList();
+
+  /// How many rows are being added to section [letter].
+  int _newRowCountIn(String letter) =>
+      _newTankSections.where((s) => s == letter).length;
+
+  /// Flat index where section [letter]'s added rows begin.
+  ///
+  /// Added rows are kept grouped in section order, so each card still renders
+  /// a contiguous window into the one flat list of controllers.
+  int _newRowOffsetIn(String letter) {
+    var offset = 0;
+    for (final other in _editSectionLetters) {
+      if (other == letter) break;
+      offset += _newRowCountIn(other);
+    }
+    return offset;
+  }
+
+  /// The section an added row belongs to, or null on an ordinary farm.
+  String? _sectionOfNewRow(int i) =>
+      i < _newTankSections.length ? _newTankSections[i] : null;
+
+  /// What to call row [i] in a message to the farmer.
+  ///
+  /// 'Section B Tank 2' rather than 'Tank 12' on a sectioned farm — the
+  /// number a flat count gives is one the farmer will never see on screen.
+  String _addedTankLabel(int i) {
+    final isEdit = widget.farmData != null;
+
+    if (_sectionsCount == null) {
+      final startNumber = isEdit ? _existingTankCount : 0;
+      return 'Tank ${startNumber + i + 1}';
+    }
+
+    if (isEdit) {
+      final letter = _sectionOfNewRow(i);
+      if (letter == null) return 'Tank ${_existingTankCount + i + 1}';
+
+      final within =
+          i - _newRowOffsetIn(letter) + _existingTanksIn(letter).length + 1;
+      return 'Tank-$letter$within';
+    }
+
+    final letter = _sectionForFlatIndex(i);
+    if (letter == null) return 'Tank ${i + 1}';
+
+    final within = i - _sectionOffset(_sectionLetters.indexOf(letter)) + 1;
+    return 'Tank-$letter$within';
+  }
+
   /// Load the farm's current tanks so the edit form can show them and number
   /// anything new from the end.
-  Future<void> _loadExistingTanks(int farmId) async {
-    setState(() => _loadingTanks = true);
+  /// [silent] keeps the cards on screen while the list is refetched.
+  ///
+  /// The spinner replaces every section card, so the page collapses to one
+  /// line and the scroll position is clamped to the top — adding a section
+  /// threw the farmer back to "Upload Farm Images" every time. Nothing is
+  /// being waited for here: the farm already has the new section.
+  Future<void> _loadExistingTanks(int farmId, {bool silent = false}) async {
+    if (!silent) setState(() => _loadingTanks = true);
 
     await controller.fetchFarmTanks(farmId);
 
@@ -187,23 +345,56 @@ class _AddFarmerDetailsFormScreenState
     setState(() {
       _existingTanks = controller.farmTanks;
       _loadingTanks = false;
+
+      // The server's own figure, fetched with the tanks a moment ago, beats
+      // the FarmData this screen was handed — that one is a copy of the farm
+      // list as it stood when the list was last fetched, and adding a section
+      // leaves it behind.
+      final fromServer = controller.farmSectionsCount ?? 0;
+      if (fromServer >= 2) {
+        _sectionsCount = fromServer;
+      } else if (fromServer == 1 || fromServer == 0) {
+        // Belt and braces: a tank carrying a section is proof the farm has
+        // them, whatever the farm row says.
+        final highest = _existingTanks
+            .map((t) => (t.section ?? '').trim().toUpperCase())
+            .where((v) => v.length == 1)
+            .map((v) => v.codeUnitAt(0) - 64)
+            .fold<int>(0, (a, b) => b > a ? b : a);
+
+        _sectionsCount = highest >= 1 ? highest : null;
+      }
     });
   }
 
-  /// Append one blank tank row.
-  void _addTankRow() {
+  /// Append one blank tank row, to [section] when the farm has them.
+  ///
+  /// Inserted at the end of that section's own run rather than at the end of
+  /// the list, so the rows stay grouped by section and each card can keep
+  /// rendering one contiguous window.
+  void _addTankRow({String? section}) {
     setState(() {
-      _tankDates.add(TextEditingController());
-      _tankFeedUsed.add(TextEditingController());
+      if (section == null) {
+        _tankDates.add(TextEditingController());
+        _tankFeedUsed.add(TextEditingController());
+        _newTankSections.add(null);
+        return;
+      }
+
+      final at = _newRowOffsetIn(section) + _newRowCountIn(section);
+      _tankDates.insert(at, TextEditingController());
+      _tankFeedUsed.insert(at, TextEditingController());
+      _newTankSections.insert(at, section);
     });
   }
 
-  /// Drop the last added row — only ever a row added in this session, never a
+  /// Drop one added row — only ever a row added in this session, never a
   /// tank the farm already has.
   void _removeTankRow(int i) {
     setState(() {
       _tankDates.removeAt(i).dispose();
       _tankFeedUsed.removeAt(i).dispose();
+      if (i < _newTankSections.length) _newTankSections.removeAt(i);
     });
   }
 
@@ -317,7 +508,8 @@ class _AddFarmerDetailsFormScreenState
       context: context,
       firstDate: firstDate,
       lastDate: today,
-      initialDate: (existing == null ||
+      initialDate:
+          (existing == null ||
               existing.isAfter(today) ||
               existing.isBefore(firstDate))
           ? today
@@ -425,6 +617,11 @@ class _AddFarmerDetailsFormScreenState
       lowFeedLimit.text = widget.farmData!.lowFeedLimit ?? "";
       selectedTanks = widget.farmData!.noOfTanks;
 
+      // A farm already split into sections is edited section by section.
+      // 1 means a single block, which is the ordinary form.
+      final sections = widget.farmData!.sectionsCount ?? 0;
+      if (sections >= 2) _sectionsCount = sections;
+
       final entered =
           widget.farmData!.feedUsedBefore ??
           widget.farmData!.totalFeedUsed ??
@@ -521,27 +718,58 @@ class _AddFarmerDetailsFormScreenState
                 _buildTextField(controller: farmName, hint: "Enter Farm Name"),
                 const SizedBox(height: 20),
 
-                _buildLabel("No. of Tanks"),
-                const SizedBox(height: 8),
+                // Layout: one list of tanks, or blocks of them.
+                //
+                // Offered on create only. Splitting a farm that already has
+                // tanks is allowed too, but it belongs on the edit form next
+                // to the tanks it moves, not here above the farm name.
+                if (!isEdit) ...[
+                  _buildLabel("Farm Layout"),
+                  const SizedBox(height: 8),
+                  _buildSectionModeDropdown(),
+                  const SizedBox(height: 20),
+                ],
 
-                if (isEdit) _buildTankCountWithAdd() else _buildTanksDropdown(),
-                const SizedBox(height: 16),
+                // Sectioned: each section gets its own card, with its own
+                // tank count and its own tanks inside it. On create the count
+                // is a dropdown that builds the tanks; on edit it is what the
+                // section holds now, with a + to add to that section alone.
+                if (_sectionsCount != null) ...[
+                  if (isEdit)
+                    ..._buildEditSectionCards()
+                  else
+                    ..._buildSectionCards(),
+                ] else ...[
+                  _buildLabel("No. of Tanks"),
+                  const SizedBox(height: 8),
 
-                if (isEdit) ..._buildExistingTanks(),
-                ..._buildTankRows(startNumber: isEdit ? _existingTankCount : 0),
+                  if (isEdit)
+                    _buildTankCountWithAdd()
+                  else
+                    _buildTanksDropdown(),
+                  const SizedBox(height: 16),
+
+                  if (isEdit) ..._buildExistingTanks(),
+                  ..._buildTankRows(
+                    startNumber: isEdit ? _existingTankCount : 0,
+                  ),
+                ],
 
                 if (isEdit) const SizedBox(height: 4),
 
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
+                // Wrap, not Row: the hint either sits beside the label or
+                // moves WHOLE to the next line, starting at the left margin.
+                // An Expanded Text would instead break the sentence in two,
+                // leaving "to get an" beside the label and "alert" below it,
+                // indented to the middle of the screen.
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 2,
                   children: [
                     _buildLabel("Store"),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildHelperText(
-                        "Enter feed in your store (e.g., 3,000 kg)",
-                      ),
+                    _buildHelperText(
+                      "Enter feed in your store (e.g., 3,000 kg)",
                     ),
                   ],
                 ),
@@ -555,38 +783,46 @@ class _AddFarmerDetailsFormScreenState
                 ),
                 const SizedBox(height: 20),
 
-                Row(
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 2,
                   children: [
-                    _buildLabel("Low feed Limit"),
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message:
-                          "Once the feed limit is reached, all farm\npartners and managers will get a notification",
-                      triggerMode: TooltipTriggerMode.tap,
-                      preferBelow: false,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black87,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      textStyle: GoogleFonts.roboto(
-                        color: Colors.white,
-                        fontSize: 12,
-                      ),
-                      child: Icon(
-                        Icons.info_outline,
-                        size: 18,
-                        color: Colors.grey.shade500,
-                      ),
+                    // Label and its info icon travel together — the icon
+                    // explains the label, so it never ends up on the line
+                    // below on its own.
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _buildLabel("Low feed Limit"),
+                        const SizedBox(width: 6),
+                        Tooltip(
+                          message:
+                              "Once the feed limit is reached, all farm\npartners and managers will get a notification",
+                          triggerMode: TooltipTriggerMode.tap,
+                          preferBelow: false,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black87,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          textStyle: GoogleFonts.roboto(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                          child: Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: _buildHelperText(
-                        "Set a low stock limit (e.g., 500) to get an alert",
-                      ),
+                    _buildHelperText(
+                      "Set a low stock limit (e.g., 500) to get an alert.",
                     ),
                   ],
                 ),
@@ -609,20 +845,36 @@ class _AddFarmerDetailsFormScreenState
 
                       if (!_formKey.currentState!.validate()) return;
 
-                      if (!isEdit && selectedTanks == null) {
+                      if (!isEdit && _sectionsCount != null) {
+                        // Every section needs a count before the farm can be
+                        // saved — a section with none would be created empty
+                        // and the farmer would have to come back and edit the
+                        // farm to put tanks in it.
+                        final missing = _sectionTankCounts.indexWhere(
+                          (n) => n == null || n <= 0,
+                        );
+
+                        if (missing != -1) {
+                          CustomToast.show(
+                            message:
+                                "Please select number of tanks for "
+                                "Section ${_sectionLetters[missing]}",
+                          );
+                          return;
+                        }
+                      } else if (!isEdit && selectedTanks == null) {
                         CustomToast.show(
                           message: "Please select number of tanks",
                         );
                         return;
                       }
 
-                      final startNumber = isEdit ? _existingTankCount : 0;
                       final rowCount = isEdit
                           ? _tankDates.length
                           : (selectedTanks ?? 0);
 
                       for (int i = 0; i < rowCount; i++) {
-                        final label = 'Tank ${startNumber + i + 1}';
+                        final label = _addedTankLabel(i);
 
                         // A tank with no stocking date is allowed through.
                         // The date is asked for when the tank is opened or
@@ -667,6 +919,15 @@ class _AddFarmerDetailsFormScreenState
                               'feed_used_before': _tankIsPast(i)
                                   ? _feedOrZero(_tankFeedUsed[i])
                                   : '0',
+                              // Which section the farmer tapped + on. Absent
+                              // on an ordinary farm, and the server treats a
+                              // missing one as no section — so an unsectioned
+                              // farm posts exactly what it always did, and a
+                              // sectioned one has its new tank numbered
+                              // inside its own section rather than after the
+                              // farm's last tank.
+                              if (_sectionOfNewRow(i) != null)
+                                'section': _sectionOfNewRow(i)!,
                             },
                         ];
 
@@ -726,6 +987,12 @@ class _AddFarmerDetailsFormScreenState
                               'feed_used_before': _tankIsPast(i)
                                   ? _feedOrZero(_tankFeedUsed[i])
                                   : '0',
+                              // Null on an ordinary farm, and the server
+                              // treats a missing one the same way — so an
+                              // unsectioned farm posts exactly what it
+                              // always did.
+                              if (_sectionForFlatIndex(i) != null)
+                                'section': _sectionForFlatIndex(i)!,
                             },
                         ];
 
@@ -739,6 +1006,7 @@ class _AddFarmerDetailsFormScreenState
                           lowFeedLimit: lowFeedLimit.text,
                           tanks: selectedTanks.toString(),
                           tanksMeta: tanksMeta,
+                          sectionsCount: _sectionsCount,
                           imagePaths: images
                               .where((item) => item.containsKey('local'))
                               .map((item) => item['local'].toString())
@@ -1011,7 +1279,7 @@ class _AddFarmerDetailsFormScreenState
   Future<void> _deleteExistingTank(TankModel tank) async {
     final name = (tank.tankName ?? '').trim().isEmpty
         ? 'this tank'
-        : tank.tankName!.trim();
+        : tank.label;
 
     if (!await confirmDeleteTank(context, name)) return;
     if (!mounted) return;
@@ -1038,8 +1306,10 @@ class _AddFarmerDetailsFormScreenState
   /// the numbering of anything new is obvious. Not editable: a tank's stocking
   /// date is what its generated history was built from, and removing a tank
   /// would take every feed row recorded against it.
-  List<Widget> _buildExistingTanks() {
-    if (_loadingTanks) {
+  /// [only] renders just those tanks — one section's worth — and leaves the
+  /// loading and empty states to the caller, which is the section card.
+  List<Widget> _buildExistingTanks({List<TankModel>? only}) {
+    if (only == null && _loadingTanks) {
       return [
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 16),
@@ -1048,13 +1318,15 @@ class _AddFarmerDetailsFormScreenState
       ];
     }
 
-    if (_existingTanks.isEmpty) return const [];
+    final tanks = only ?? _existingTanks;
+
+    if (tanks.isEmpty) return const [];
 
     // The same editable block a tank being added gets, so the whole list reads
     // as one set of tanks. Changing a date or a figure here makes the server
     // rewrite that tank's generated history from the new values.
     return [
-      for (final tank in _existingTanks)
+      for (final tank in tanks)
         Builder(
           builder: (context) {
             final isPast = _existingIsPast(tank);
@@ -1075,7 +1347,9 @@ class _AddFarmerDetailsFormScreenState
                   Row(
                     children: [
                       Text(
-                        tank.tankName ?? 'Tank',
+                        // 'Tank-A1' on a sectioned farm, plain 'Tank1' on one
+                        // without — the same name the tank's card shows.
+                        tank.label,
                         style: GoogleFonts.roboto(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
@@ -1102,7 +1376,11 @@ class _AddFarmerDetailsFormScreenState
                       // mid-season and leave the store reading wrong. The
                       // server refuses it too, so a stale screen cannot do it
                       // either — this just keeps the offer honest.
-                      if (tank.status != 1)
+                      //
+                      // A pond with no stocking date has no crop to take, so
+                      // it can go whatever its status says. See
+                      // TankModel.isRemovable.
+                      if (tank.isRemovable)
                         InkWell(
                           onTap: () => _deleteExistingTank(tank),
                           borderRadius: BorderRadius.circular(6),
@@ -1284,7 +1562,18 @@ class _AddFarmerDetailsFormScreenState
   ///
   /// On create, returns nothing until a tank count is chosen — there is
   /// nothing to ask about yet, and an empty framed section reads as a fault.
-  List<Widget> _buildTankRows({int startNumber = 0}) {
+  /// [from] / [take] render a WINDOW into the flat tank list — one
+  /// section's worth — leaving every per-tank helper indexing the same flat
+  /// list it always did. Omitted, they render all of it, exactly as before.
+  /// [sectionLetter] names the rows the way every other screen does —
+  /// 'Tank-A5' on a farm with sections, plain 'Tank 5' on one without — so a
+  /// row being filled in matches the card it is about to become.
+  List<Widget> _buildTankRows({
+    int startNumber = 0,
+    int from = 0,
+    int? take,
+    String? sectionLetter,
+  }) {
     final isEdit = widget.farmData != null;
 
     // Which mode we are in is decided by `farmData`, NOT by whether the
@@ -1300,10 +1589,17 @@ class _AddFarmerDetailsFormScreenState
 
     if (count <= 0) return const [];
 
-    if (!isEdit) _syncTankRows(count);
+    // Sizing is the caller's job when a window is asked for: the section
+    // cards size the list once for the whole farm, and re-syncing to one
+    // section's count here would throw the other sections away.
+    if (!isEdit && take == null) _syncTankRows(count);
+
+    final end = take == null
+        ? count
+        : (from + take > _tankDates.length ? _tankDates.length : from + take);
 
     return [
-      for (int i = 0; i < count; i++) ...[
+      for (int i = from; i < end; i++) ...[
         // Compact on purpose. Each tank was a padded card with its own
         // headings and a paragraph of explanation under the feed box; five
         // tanks ran to several screens of mostly whitespace. The tank number
@@ -1327,7 +1623,13 @@ class _AddFarmerDetailsFormScreenState
                     // Numbered on from the tanks the farm already has, so a
                     // farm with five gains "Tank 6" — the same name the
                     // server gives it.
-                    'Tank ${startNumber + i + 1}',
+                    // Numbered within its window, so each section's tanks
+                    // read 1, 2, 3 rather than carrying on from the one
+                    // before it. Unsectioned, `from` is 0 and this is the
+                    // original expression.
+                    sectionLetter == null
+                        ? 'Tank ${startNumber + (i - from) + 1}'
+                        : 'Tank-$sectionLetter${startNumber + (i - from) + 1}',
                     style: GoogleFonts.roboto(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -1507,9 +1809,10 @@ class _AddFarmerDetailsFormScreenState
   /// and would clip a sentence this long on a narrow phone.
   Widget _buildHelperText(String text) {
     return Text(
+      // Wraps rather than truncating. On a narrow phone the low-feed line
+      // ran out of room and ended "...to get an ..." — a hint cut off
+      // mid-sentence explains nothing, and a second line costs 17 pixels.
       text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
       style: GoogleFonts.roboto(
         fontSize: 12,
         fontWeight: FontWeight.w400,
@@ -1585,6 +1888,905 @@ class _AddFarmerDetailsFormScreenState
     );
   }
 
+  // ─── Sections ───
+
+  /// The inset every open menu's rows share, so no label starts hard against
+  /// the rounded edge of the card it sits in.
+  Widget _menuRow(Widget child) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+    child: child,
+  );
+
+  /// Anchors the Farm Layout menu under the field it belongs to.
+  final GlobalKey _layoutFieldKey = GlobalKey();
+
+  /// One row of the Farm Layout menu: the label, and a tick when it is the
+  /// one in force.
+  PopupMenuItem<bool> _layoutOption({
+    required String label,
+    required bool value,
+    required bool chosen,
+  }) {
+    return PopupMenuItem<bool>(
+      value: value,
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: GoogleFonts.roboto(
+                fontSize: 14,
+                fontWeight: chosen ? FontWeight.w600 : FontWeight.w400,
+                color: chosen ? AppColors.primary : Colors.black87,
+              ),
+            ),
+          ),
+          if (chosen)
+            const Icon(Icons.check_rounded, size: 18, color: AppColors.primary),
+        ],
+      ),
+    );
+  }
+
+  /// Single vs multiple sections. Single is the default and changes nothing.
+  ///
+  /// The field is drawn here rather than by a DropdownButtonFormField, and the
+  /// list is opened with showMenu. A DropdownButton's menu is pinned to the
+  /// width of its field and has no margin of its own — it painted a card that
+  /// ran edge to edge across the screen, and no property on the widget can
+  /// inset it. showMenu takes the position and the width outright, so the card
+  /// drops under the field the same way with room on every side.
+  Widget _buildSectionModeDropdown() {
+    final multiple = _sectionsCount != null;
+
+    return InkWell(
+      key: _layoutFieldKey,
+      onTap: _openSectionModeMenu,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                multiple ? "Multiple Sections" : "Single Section",
+                style: GoogleFonts.roboto(fontSize: 14, color: Colors.black87),
+              ),
+            ),
+            Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.grey.shade500,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Drop the two choices under the field, as a card that stands clear of it.
+  Future<void> _openSectionModeMenu() async {
+    FocusScope.of(context).unfocus();
+
+    final field = _layoutFieldKey.currentContext?.findRenderObject();
+    final overlay = Overlay.of(context).context.findRenderObject();
+
+    if (field is! RenderBox || overlay is! RenderBox) return;
+
+    final topLeft = field.localToGlobal(Offset.zero, ancestor: overlay);
+
+    // Exactly the field's width, and opening AT its top rather than under
+    // it — the same way a dropdown behaves, the card laid over the field
+    // instead of pushed below it.
+    final width = field.size.width;
+
+    final chosen = await showMenu<bool>(
+      context: context,
+      color: Colors.white,
+      surfaceTintColor: Colors.white,
+      elevation: 3,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      constraints: BoxConstraints(minWidth: width, maxWidth: width),
+      position: RelativeRect.fromLTRB(
+        topLeft.dx,
+        topLeft.dy,
+        overlay.size.width - (topLeft.dx + width),
+        0,
+      ),
+      items: [
+        _layoutOption(
+          label: "Single Section",
+          value: false,
+          chosen: _sectionsCount == null,
+        ),
+        _layoutOption(
+          label: "Multiple Sections",
+          value: true,
+          chosen: _sectionsCount != null,
+        ),
+      ],
+    );
+
+    if (chosen == null || !mounted) return;
+
+    await _applySectionMode(chosen);
+  }
+
+  /// Switch the form between one flat list of tanks and blocks of them.
+  Future<void> _applySectionMode(bool multiple) async {
+    if (!multiple) {
+      // Back to one flat list. The tank controllers are kept — the dates
+      // already typed are still the farmer's work, and the flat list is the
+      // same list.
+      setState(() {
+        _sectionsCount = null;
+        _sectionTankCounts.clear();
+        selectedTanks = null;
+        _syncTankRows(0);
+      });
+      return;
+    }
+
+    // Ask straight away, as the farmer expects — choosing "Multiple" and then
+    // hunting for where to say how many is a dead end.
+    final count = await _askSectionCount();
+
+    if (!mounted) return;
+
+    if (count == null) {
+      // Dismissed without choosing: stay on Single rather than leave the form
+      // in a half-made state.
+      setState(() {
+        _sectionsCount = null;
+        _sectionTankCounts.clear();
+      });
+      return;
+    }
+
+    setState(() {
+      _sectionsCount = count;
+      _sectionTankCounts
+        ..clear()
+        ..addAll(List<int?>.filled(count, null));
+      selectedTanks = null;
+      _syncTankRows(0);
+    });
+  }
+
+  /// "How many sections?" — 2, 3 or 4.
+  Future<int?> _askSectionCount() async {
+    var choice = 2;
+
+    return showDialog<int>(
+      context: context,
+      // Must choose or cancel: dismissing by tapping outside leaves the
+      // dropdown saying "Multiple Sections" with no sections behind it.
+      barrierDismissible: false,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return AlertDialog(
+              // White, like every other dialog in the app. Left to Material 3
+              // this one came out lavender: an untinted AlertDialog takes
+              // surfaceContainerHigh, which is the seed colour mixed into the
+              // surface, and the purple default button came with it.
+              backgroundColor: Colors.white,
+              surfaceTintColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              title: Text(
+                "How many sections?",
+                style: GoogleFonts.roboto(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Your farm will be divided into sections. "
+                    "You can set the number of tanks for each one.",
+                    style: GoogleFonts.roboto(
+                      fontSize: 13,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  // Built like the form's own dropdowns rather than left to
+                  // its defaults: same grey field, same chevron, same white
+                  // menu. The bare one came out as a floating white pill with
+                  // a black triangle, which is why it read as another app's.
+                  DropdownButtonFormField<int>(
+                    value: choice,
+                    isExpanded: true,
+                    style: GoogleFonts.roboto(
+                      fontSize: 14,
+                      color: Colors.black87,
+                    ),
+                    icon: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Colors.grey.shade500,
+                    ),
+                    dropdownColor: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    focusColor: Colors.transparent,
+                    elevation: 2,
+                    decoration: _dropdownDecoration(),
+                    items: [
+                      for (final n in const [2, 3, 4])
+                        DropdownMenuItem(
+                          value: n,
+                          child: _menuRow(Text("$n Sections")),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setDialogState(() => choice = v);
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: Text(
+                    "Cancel",
+                    style: GoogleFonts.roboto(color: Colors.grey.shade700),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(choice),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                  ),
+                  child: Text(
+                    "Continue",
+                    style: GoogleFonts.roboto(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  /// One card per section: its name, its tank count, and its tanks.
+  List<Widget> _buildSectionCards() {
+    // Sized once for the whole farm, not per card. The controllers are one
+    // flat list and each card renders a window into it, so syncing inside
+    // the loop would truncate the sections after it on every build.
+    _syncTankRows(_sectionedTankTotal);
+
+    final letters = _sectionLetters;
+
+    return [
+      for (
+        int sectionIndex = 0;
+        sectionIndex < letters.length;
+        sectionIndex++
+      ) ...[
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      "Section ${letters[sectionIndex]}",
+                      style: GoogleFonts.roboto(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if ((_sectionTankCounts[sectionIndex] ?? 0) > 0)
+                    Text(
+                      "${_sectionTankCounts[sectionIndex]} "
+                      "${_sectionTankCounts[sectionIndex] == 1 ? 'tank' : 'tanks'}",
+                      style: GoogleFonts.roboto(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _buildLabel("No. of Tanks"),
+              const SizedBox(height: 8),
+              _buildSectionTankCountDropdown(sectionIndex),
+              const SizedBox(height: 12),
+
+              // This section's tanks, numbered from 1 inside it.
+              ..._buildTankRows(
+                from: _sectionOffset(sectionIndex),
+                take: _sectionTankCounts[sectionIndex] ?? 0,
+                sectionLetter: letters[sectionIndex],
+              ),
+            ],
+          ),
+        ),
+      ],
+    ];
+  }
+
+  /// Owner of this farm, as the server reported it on the farm list.
+  ///
+  /// Adding and removing sections is the shape of the farm, not a day's work
+  /// on it: a partner records feed, the owner decides how the ponds are laid
+  /// out. The server enforces the same rule — this only keeps a control off
+  /// the screen that would come back 403.
+  bool get _isOwner => widget.farmData?.access.isOwner ?? false;
+
+  /// "+ Add Section" under the last card.
+  Widget _addSectionButton() {
+    // The farm's own count, not the cards drawn from it — they can disagree
+    // for a moment, and the label has to name the letter the SERVER will add.
+    // 'A' is 65, so a farm with two sections is offered 'C'.
+    final next = _sectionsCount ?? _editSectionLetters.length;
+    final letter = next < 4 ? String.fromCharCode(65 + next) : '';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: SizedBox(
+        width: double.infinity,
+        child: OutlinedButton.icon(
+          onPressed: _addSection,
+          icon: const Icon(Icons.add, size: 18, color: AppColors.primary),
+          label: Text(
+            letter.isEmpty ? "Add Section" : "Add Section $letter",
+            style: GoogleFonts.roboto(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.primary,
+            ),
+          ),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            side: BorderSide(color: AppColors.primary.withValues(alpha: 0.5)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _addSection() async {
+    final farmId = widget.farmData?.id;
+    if (farmId == null) return;
+
+    final count = await controller.addSection(farmId);
+    if (count == null || !mounted) return;
+
+    setState(() => _sectionsCount = count);
+    await _loadExistingTanks(farmId, silent: true);
+  }
+
+  /// Asks before a section goes, and says what it takes with it.
+  Future<void> _confirmRemoveSection(String letter) async {
+    final farmId = widget.farmData?.id;
+    if (farmId == null) return;
+
+    final tanks = _existingTanksIn(letter);
+    final blocked = tanks.where((t) => !t.isRemovable).toList();
+
+    // Said here rather than offering a confirmation that the server will
+    // refuse. The farmer can act on this one: harvest those tanks first.
+    if (blocked.isNotEmpty) {
+      final names = blocked.take(3).map((t) => t.label).join(', ');
+      final more = blocked.length - (blocked.length > 3 ? 3 : blocked.length);
+
+      CustomToast.error(
+        "Section $letter still has a crop running in $names"
+        "${more > 0 ? ' and $more more' : ''}. "
+        "Harvest ${blocked.length == 1 ? 'it' : 'them'} first.",
+      );
+      return;
+    }
+
+    final lastPair = _editSectionLetters.length == 2;
+    final count = tanks.length;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(
+          "Remove Section $letter?",
+          style: GoogleFonts.roboto(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (count > 0)
+              Text(
+                "Its $count tank${count == 1 ? '' : 's'} "
+                "${count == 1 ? 'is' : 'are'} deleted with it. Nothing is "
+                "lost permanently — the records are kept and support can "
+                "restore them.",
+                style: GoogleFonts.roboto(fontSize: 13.5, height: 1.5),
+              )
+            else
+              Text(
+                "This section is empty, so nothing else goes with it.",
+                style: GoogleFonts.roboto(fontSize: 13.5, height: 1.5),
+              ),
+            const SizedBox(height: 10),
+            Text(
+              lastPair
+                  ? "The farm goes back to one list of tanks, and the "
+                        "remaining tanks lose the section letter from their "
+                        "names."
+                  : "The sections after it move up: the one after "
+                        "Section $letter becomes Section $letter.",
+              style: GoogleFonts.roboto(
+                fontSize: 12.5,
+                height: 1.4,
+                color: Colors.grey.shade700,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              "Cancel",
+              style: GoogleFonts.roboto(color: Colors.grey.shade700),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+            ),
+            child: Text(
+              "Remove",
+              style: GoogleFonts.roboto(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (ok != true || !mounted) return;
+
+    final done = await controller.removeSection(farmId, section: letter);
+    if (!done || !mounted) return;
+
+    // Rows typed into a section that has just gone would be posted against a
+    // letter the farm no longer has, so they go with it. The letters after it
+    // have shifted, so anything typed into those is dropped too rather than
+    // landing in the wrong section.
+    _dropNewRowsFrom(letter);
+
+    _syncSectionsFromFarmList();
+    await _loadExistingTanks(farmId, silent: true);
+  }
+
+  /// Throw away unsaved rows in [letter] and in every section after it.
+  ///
+  /// Removing a section shifts the letters after it down, so a row typed into
+  /// Section D would be saved into what is now Section C. Dropping them is the
+  /// honest answer: they were never saved, and guessing where they belong now
+  /// would put ponds in the wrong block.
+  void _dropNewRowsFrom(String letter) {
+    setState(() {
+      for (var i = _newTankSections.length - 1; i >= 0; i--) {
+        final section = _newTankSections[i];
+        if (section == null || section.compareTo(letter) < 0) continue;
+        _tankDates.removeAt(i).dispose();
+        _tankFeedUsed.removeAt(i).dispose();
+        _newTankSections.removeAt(i);
+      }
+    });
+  }
+
+  /// Take the farm's section count from the list that was just refreshed.
+  void _syncSectionsFromFarmList() {
+    final id = widget.farmData?.id;
+    if (id == null) return;
+
+    final farms = controller.farmList.value?.data ?? const [];
+    FarmData? fresh;
+    for (final farm in farms) {
+      if (farm.id == id) {
+        fresh = farm;
+        break;
+      }
+    }
+
+    if (fresh == null) return;
+
+    final count = fresh.sectionsCount ?? 0;
+    setState(() => _sectionsCount = count >= 2 ? count : null);
+  }
+
+  /// One card per section while EDITING: what that section holds now, and a
+  /// + that adds a tank to that section alone.
+  ///
+  /// The create form asks how many tanks each section should have, because
+  /// nothing exists yet. Here the sections are already full of tanks with
+  /// feed recorded against them, so the count is shown rather than chosen —
+  /// the same reason the unsectioned edit form shows a figure and a + instead
+  /// of a dropdown. Lowering it would mean deleting a tank, which is its own
+  /// action on each tank's row.
+  List<Widget> _buildEditSectionCards() {
+    if (_loadingTanks) {
+      return [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+
+    final loose = _existingTanksWithoutSection;
+    final letters = _editSectionLetters;
+
+    return [
+      for (final letter in letters)
+        _editSectionCard(
+          title: "Section $letter",
+          sectionLetter: letter,
+          tanks: _existingTanksIn(letter),
+          newFrom: _newRowOffsetIn(letter),
+          newCount: _newRowCountIn(letter),
+          onAdd: () => _addTankRow(section: letter),
+          // Any section, not only the last: the letters after it shift down
+          // to close the gap. Owner only — this is the shape of the farm.
+          onRemove: _isOwner ? () => _confirmRemoveSection(letter) : null,
+        ),
+
+      // One more block of ponds. Capped at D by the server, so the button
+      // goes once the farm has four.
+      if (_isOwner && (_sectionsCount ?? letters.length) < 4)
+        _addSectionButton(),
+
+      // Tanks carrying no section on a farm that has them. Not expected, but
+      // shown rather than hidden: the farmer can still correct their dates.
+      if (loose.isNotEmpty)
+        _editSectionCard(
+          title: "No section",
+          sectionLetter: null,
+          tanks: loose,
+          newFrom: 0,
+          newCount: 0,
+          onAdd: null,
+        ),
+    ];
+  }
+
+  /// The frame shared by every section card on the edit form.
+  Widget _editSectionCard({
+    required String title,
+    required String? sectionLetter,
+    required List<TankModel> tanks,
+    required int newFrom,
+    required int newCount,
+    required VoidCallback? onAdd,
+    VoidCallback? onRemove,
+  }) {
+    final total = tanks.length + newCount;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  title,
+                  style: GoogleFonts.roboto(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (total > 0)
+                Text(
+                  "$total ${total == 1 ? 'tank' : 'tanks'}",
+                  style: GoogleFonts.roboto(
+                    fontSize: 12,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+              if (onRemove != null) ...[
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: onRemove,
+                  customBorder: const CircleBorder(),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: Color(0xFFE53935),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildLabel("No. of Tanks"),
+          const SizedBox(height: 8),
+
+          // A section with nothing in it yet is filled the way the create
+          // form fills one — pick a number and get that many rows. A section
+          // that already holds ponds keeps the +, because the figure there is
+          // what the farm has, not something to choose.
+          if (tanks.isEmpty && sectionLetter != null && onAdd != null)
+            _buildNewSectionTankCountDropdown(sectionLetter)
+          else
+            _sectionTankCountWithAdd(total: total, onAdd: onAdd),
+          const SizedBox(height: 12),
+
+          // What the section holds, then anything being added to it. Added
+          // rows are numbered on from the last tank already in THIS section,
+          // which is how the server names them too.
+          ..._buildExistingTanks(only: tanks),
+          ..._buildTankRows(
+            startNumber: tanks.length,
+            from: newFrom,
+            take: newCount,
+            sectionLetter: sectionLetter,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// "No. of Tanks" for a section that is still empty.
+  ///
+  /// A new section often gets ten or fifteen ponds at once, and tapping + that
+  /// many times is not a way to fill one in.
+  Widget _buildNewSectionTankCountDropdown(String letter) {
+    final chosen = _newRowCountIn(letter);
+
+    return DropdownButtonFormField<int>(
+      value: chosen == 0 ? null : chosen,
+      hint: Text(
+        "Select No. of Tanks",
+        style: GoogleFonts.roboto(fontSize: 14, color: Colors.grey.shade400),
+      ),
+      style: GoogleFonts.roboto(fontSize: 14, color: Colors.black87),
+      icon: Icon(
+        Icons.keyboard_arrow_down_rounded,
+        color: Colors.grey.shade500,
+      ),
+      dropdownColor: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      focusColor: Colors.transparent,
+      elevation: 2,
+      isExpanded: true,
+      decoration: _dropdownDecoration(),
+      items: tankOptions
+          .map(
+            (v) => DropdownMenuItem<int>(value: v, child: _menuRow(Text("$v"))),
+          )
+          .toList(),
+      onChanged: (value) {
+        if (value == null) return;
+        _setNewRowCountIn(letter, value);
+      },
+    );
+  }
+
+  /// Grow or shrink the rows being added to section [letter] to [count].
+  ///
+  /// Rows are inserted at that section's own place in the flat list, so the
+  /// sections after it keep the dates already typed into them.
+  void _setNewRowCountIn(String letter, int count) {
+    setState(() {
+      final offset = _newRowOffsetIn(letter);
+      var current = _newRowCountIn(letter);
+
+      while (current < count) {
+        _tankDates.insert(offset + current, TextEditingController());
+        _tankFeedUsed.insert(offset + current, TextEditingController());
+        _newTankSections.insert(offset + current, letter);
+        current++;
+      }
+
+      while (current > count) {
+        current--;
+        _tankDates.removeAt(offset + current).dispose();
+        _tankFeedUsed.removeAt(offset + current).dispose();
+        _newTankSections.removeAt(offset + current);
+      }
+    });
+  }
+
+  /// A section's tank count, read-only, with the + that adds one to it.
+  Widget _sectionTankCountWithAdd({
+    required int total,
+    required VoidCallback? onAdd,
+  }) {
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: Text(
+              "$total",
+              style: GoogleFonts.roboto(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Colors.black87,
+              ),
+            ),
+          ),
+        ),
+        if (onAdd != null) ...[
+          const SizedBox(width: 10),
+          InkWell(
+            onTap: onAdd,
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              width: 50,
+              height: 50,
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(Icons.add, color: Colors.white, size: 24),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// "No. of Tanks" for one section.
+  Widget _buildSectionTankCountDropdown(int sectionIndex) {
+    return DropdownButtonFormField<int>(
+      value: _sectionTankCounts[sectionIndex],
+      hint: Text(
+        "Select No. of Tanks",
+        style: GoogleFonts.roboto(fontSize: 14, color: Colors.grey.shade400),
+      ),
+      style: GoogleFonts.roboto(fontSize: 14, color: Colors.black87),
+      icon: Icon(
+        Icons.keyboard_arrow_down_rounded,
+        color: Colors.grey.shade500,
+      ),
+      // White menu with rounded corners. Left alone, Material 3 paints the
+      // open list in surfaceContainer — a pink wash across the full width of
+      // the screen, which is nothing like the rest of this form.
+      dropdownColor: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      // Kills the grey band Material paints behind the item already chosen.
+      // A tick marks it instead, which is what the rest of the app does.
+      focusColor: Colors.transparent,
+      elevation: 2,
+      isExpanded: true,
+      decoration: _dropdownDecoration(),
+      items: tankOptions
+          .map(
+            (v) => DropdownMenuItem<int>(value: v, child: _menuRow(Text("$v"))),
+          )
+          .toList(),
+      onChanged: (value) {
+        if (value == null) return;
+        setState(() {
+          // Growing a section shifts every LATER section's tanks along the
+          // flat list. Inserting the new slots at the right place keeps each
+          // section's dates with that section instead of sliding them into
+          // the next one.
+          final offset = _sectionOffset(sectionIndex);
+          final old = _sectionTankCounts[sectionIndex] ?? 0;
+
+          if (value > old) {
+            for (var i = 0; i < value - old; i++) {
+              _tankDates.insert(offset + old, TextEditingController());
+              _tankFeedUsed.insert(offset + old, TextEditingController());
+            }
+          } else if (value < old) {
+            for (var i = 0; i < old - value; i++) {
+              _tankDates.removeAt(offset + value).dispose();
+              _tankFeedUsed.removeAt(offset + value).dispose();
+            }
+          }
+
+          _sectionTankCounts[sectionIndex] = value;
+          selectedTanks = _sectionedTankTotal;
+        });
+      },
+      validator: (value) =>
+          value == null ? "Select tanks for this section" : null,
+    );
+  }
+
+  /// The one dropdown style this screen uses, so every one of them matches.
+  InputDecoration _dropdownDecoration() {
+    return InputDecoration(
+      filled: true,
+      fillColor: Colors.grey.shade50,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.grey.shade300),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: AppColors.primary, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: Colors.red),
+      ),
+    );
+  }
+
   // ─── Tanks Dropdown Widget ───
   Widget _buildTanksDropdown() {
     return DropdownButtonFormField<int>(
@@ -1598,32 +2800,21 @@ class _AddFarmerDetailsFormScreenState
         Icons.keyboard_arrow_down_rounded,
         color: Colors.grey.shade500,
       ),
-      decoration: InputDecoration(
-        filled: true,
-        fillColor: Colors.grey.shade50,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.grey.shade300),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: AppColors.primary, width: 1.5),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Colors.red),
-        ),
-      ),
+      dropdownColor: Colors.white,
+      borderRadius: BorderRadius.circular(12),
+      // Kills the grey band Material paints behind the item already chosen.
+      // A tick marks it instead, which is what the rest of the app does.
+      focusColor: Colors.transparent,
+      elevation: 2,
+      isExpanded: true,
+      // The shared one, rather than its own copy of the same twenty lines —
+      // they had already drifted apart on the open menu's colour.
+      decoration: _dropdownDecoration(),
       items: tankOptions.map((int value) {
-        return DropdownMenuItem<int>(value: value, child: Text("$value"));
+        return DropdownMenuItem<int>(
+          value: value,
+          child: _menuRow(Text("$value")),
+        );
       }).toList(),
       onChanged: (value) {
         setState(() {

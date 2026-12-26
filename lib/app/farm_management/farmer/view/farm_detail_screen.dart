@@ -350,12 +350,32 @@ class _FarmTankListScreenState extends State<FarmTankListScreen> {
             return const Center(child: Text("No Tanks Available"));
           }
 
-          // split into 2-card rows
-          final List<List<TankModel>> tankPairs = [];
-          for (int i = 0; i < tanks.length; i += 2) {
-            tankPairs.add(
-              tanks.sublist(i, i + 2 > tanks.length ? tanks.length : i + 2),
-            );
+          // Grouped by section, in the order the server sent them — it
+          // orders by section already, so consecutive runs are the groups.
+          //
+          // An ordinary farm produces exactly ONE group with a null key, so
+          // it renders as the single ungrouped grid it always did.
+          final groups = <MapEntry<String?, List<TankModel>>>[];
+
+          for (final tank in tanks) {
+            final raw = tank.section?.trim() ?? '';
+            final section = raw.isEmpty ? null : raw;
+
+            if (groups.isEmpty || groups.last.key != section) {
+              groups.add(MapEntry(section, <TankModel>[]));
+            }
+            groups.last.value.add(tank);
+          }
+
+          // Two cards to a row, within a section.
+          List<List<TankModel>> pairsOf(List<TankModel> list) {
+            final pairs = <List<TankModel>>[];
+            for (int i = 0; i < list.length; i += 2) {
+              pairs.add(
+                list.sublist(i, i + 2 > list.length ? list.length : i + 2),
+              );
+            }
+            return pairs;
           }
 
           return Stack(
@@ -381,41 +401,100 @@ class _FarmTankListScreenState extends State<FarmTankListScreen> {
                         _addTodaysQuantityButton(),
                         const SizedBox(height: 16),
 
-                        ...tankPairs.map((pair) {
-                          return Padding(
-                            // Tighter grid: the cards themselves lost padding,
-                            // so 16 between them read as a gap rather than a
-                            // gutter. A dozen tanks is six of these rows.
-                            padding: const EdgeInsets.only(bottom: 10.0),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: TankStatusCard(
-                                    farmName: widget.farmName,
-                                    access: widget.access,
-                                    tank: pair[0],
-                                    controller: tankController,
-                                    farmId: widget.farmId,
-                                  ),
+                        ...groups.expand(
+                          (group) => [
+                            // Heading only when the farm actually has
+                            // sections. An ordinary farm's single null group
+                            // gets nothing, so its grid is unchanged.
+                            if (group.key != null) ...[
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: 10,
+                                  top: 2,
                                 ),
-                                const SizedBox(width: 10),
+                                // A rule either side, so the label sits in the
+                                // middle of the row rather than tucked against
+                                // the left edge. Both dividers are Expanded, so
+                                // they share whatever the chip leaves and the
+                                // chip lands dead centre at any screen width.
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Divider(
+                                        color: Colors.grey.shade300,
+                                        height: 1,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.primary.withValues(
+                                          alpha: 0.1,
+                                        ),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        'Section ${group.key}',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.roboto(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Divider(
+                                        color: Colors.grey.shade300,
+                                        height: 1,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            ...pairsOf(group.value).map((pair) {
+                              return Padding(
+                                // Tighter grid: the cards themselves lost padding,
+                                // so 16 between them read as a gap rather than a
+                                // gutter. A dozen tanks is six of these rows.
+                                padding: const EdgeInsets.only(bottom: 10.0),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TankStatusCard(
+                                        farmName: widget.farmName,
+                                        access: widget.access,
+                                        tank: pair[0],
+                                        controller: tankController,
+                                        farmId: widget.farmId,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
 
-                                // if odd number → show empty box
-                                Expanded(
-                                  child: pair.length > 1
-                                      ? TankStatusCard(
-                                          farmName: widget.farmName,
-                                          access: widget.access,
-                                          tank: pair[1],
-                                          controller: tankController,
-                                          farmId: widget.farmId,
-                                        )
-                                      : const SizedBox(),
+                                    // if odd number → show empty box
+                                    Expanded(
+                                      child: pair.length > 1
+                                          ? TankStatusCard(
+                                              farmName: widget.farmName,
+                                              access: widget.access,
+                                              tank: pair[1],
+                                              controller: tankController,
+                                              farmId: widget.farmId,
+                                            )
+                                          : const SizedBox(),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          );
-                        }),
+                              );
+                            }),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -677,7 +756,7 @@ class TankStatusCard extends StatelessWidget {
 
       final batch = await showStartBatchSheet(
         context,
-        tankName: tank.tankName ?? 'This tank',
+        tankName: tank.label,
         earliestStockingDate: licence?.earliestStockingDate,
       );
 
@@ -734,15 +813,18 @@ class TankStatusCard extends StatelessWidget {
 
         showReportPopup(
           safeContext,
-          tankName: tank.tankName ?? 'Tank',
+          // label, not tankName: on a sectioned farm every section has a
+          // "Tank 3", so the report's heading and filename have to say
+          // which one it is.
+          tankName: tank.label,
           () async {
-            downloadReport(report, tankName: tank.tankName, farmName: farmName);
+            downloadReport(report, tankName: tank.label, farmName: farmName);
           },
           () {
-            shareReport(report, tankName: tank.tankName, farmName: farmName);
+            shareReport(report, tankName: tank.label, farmName: farmName);
           },
           ontapOpen: () {
-            openReport(report, tankName: tank.tankName, farmName: farmName);
+            openReport(report, tankName: tank.label, farmName: farmName);
           },
         );
       }
@@ -758,7 +840,9 @@ class TankStatusCard extends StatelessWidget {
         await Get.to(
           () => TankFeedScreen(
             tankId: tank.id.toString(),
-            tankName: tank.tankName ?? '',
+            // label, not tankName: the history screen has no section header
+            // of its own, and it passes this straight into the report.
+            tankName: tank.label,
             farmName: farmName,
             access: access,
           ),
@@ -874,7 +958,11 @@ class TankStatusCard extends StatelessWidget {
             const SizedBox(height: 14),
 
             Text(
-              tank.tankName ?? 'Tank',
+              // label: 'Tank-A1' on a farm split into sections, plain
+              // 'Tank1' on one that is not. The heading above the row groups
+              // the grid; the name still has to say which pond it is on its
+              // own, because that is what the farmer calls it.
+              tank.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.roboto(

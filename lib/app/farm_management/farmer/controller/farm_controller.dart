@@ -112,6 +112,14 @@ class FarmListController extends GetxController {
   /// nothing about each tank's own stocking date.
   final RxList<TankModel> farmTanks = <TankModel>[].obs;
 
+  /// How many sections the farm whose tanks were last fetched is split into.
+  ///
+  /// Read from the tank list rather than from a FarmData the screen was handed,
+  /// because that one is a copy of the farm list as it stood when the list was
+  /// last fetched — it goes stale the moment a section is added, and the edit
+  /// form then offers to add a section the farm already has.
+  int? farmSectionsCount;
+
   Future<void> fetchFarmTanks(int farmId) async {
     try {
       final response = await getRequest(
@@ -119,9 +127,15 @@ class FarmListController extends GetxController {
         headers: await buildHeader(),
       );
 
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        farmTanks.value =
-            TankListModel.fromJson(json.decode(response.body)).data ?? [];
+      final body = _decodeBody(response.body);
+
+      farmSectionsCount = body is Map
+          ? int.tryParse('${body['sections_count']}')
+          : null;
+
+      if ((response.statusCode == 200 || response.statusCode == 201) &&
+          body is Map<String, dynamic>) {
+        farmTanks.value = TankListModel.fromJson(body).data ?? [];
         return;
       }
 
@@ -130,6 +144,7 @@ class FarmListController extends GetxController {
       farmTanks.clear();
     } catch (e) {
       farmTanks.clear();
+      farmSectionsCount = null;
       CustomToast.error('Could not load this farm\'s tanks');
     }
   }
@@ -144,6 +159,9 @@ class FarmListController extends GetxController {
     required List<String> imagePaths,
     String feedUsedBefore = '',
     List<Map<String, String>> tanksMeta = const [],
+
+    /// 2-4 when the farm is split into sections; null for an ordinary farm.
+    int? sectionsCount,
   }) async {
     try {
       isOverlay(true);
@@ -172,6 +190,9 @@ class FarmListController extends GetxController {
           // inconsistently across clients, and one string decodes the same
           // way everywhere.
           if (tanksMeta.isNotEmpty) "tanks_meta": jsonEncode(tanksMeta),
+          // Omitted entirely for an ordinary farm, so the request is byte
+          // for byte what it was before sections existed.
+          if (sectionsCount != null) "sections_count": sectionsCount.toString(),
           // Only meaningful when the farm was stocked before today; the server
           // spreads it across the tanks and the days that have passed.
           if (feedUsedBefore.isNotEmpty) "feed_used_before": feedUsedBefore,
@@ -366,6 +387,96 @@ class FarmListController extends GetxController {
     } finally {
       isOverlay(false);
     }
+    return false;
+  }
+
+  /// ------------- SECTIONS ----------------- ///
+  ///
+  /// Add one more block of ponds, or drop the last empty one. Both are the
+  /// OWNER's to make — the server checks that too, and these are only called
+  /// from controls the app shows an owner.
+  ///
+  /// Returns the farm's section count afterwards, or null when nothing
+  /// changed. Null is also what a refusal returns, with the server's own
+  /// sentence already shown — "Section B still has 10 tanks" is something the
+  /// farmer can act on, and a generic failure is not.
+
+  Future<int?> addSection(int farmId) async {
+    // One tap, one section. The button is tapped again while the first call
+    // is still out — a slow phone, an impatient second tap — and the farm
+    // gained two sections from one press.
+    if (isOverlay.value) return null;
+
+    try {
+      isOverlay(true);
+
+      final response = await postRequest(
+        endPoint: "${NetworkConfig.baseURL}/farmer/farms/$farmId/sections/add",
+        headers: await buildHeader(),
+        body: const {},
+      );
+
+      final body = _decodeBody(response.body);
+
+      if (response.statusCode == 200) {
+        CustomToast.success(
+          body is Map && body['message'] != null
+              ? body['message'].toString()
+              : 'Section added',
+        );
+        await fetchFarmList();
+        return body is Map ? int.tryParse('${body['sections_count']}') : null;
+      }
+
+      CustomToast.error(parseErrorMessage(body));
+    } catch (e) {
+      CustomToast.error('Could not add the section');
+    } finally {
+      isOverlay(false);
+    }
+
+    return null;
+  }
+
+  /// Drops the LAST section. The server refuses while it still holds tanks,
+  /// and going from two to one puts the farm back to a plain list.
+  ///
+  /// Returns the count afterwards — null meaning either "no longer sectioned"
+  /// or "refused", so read it together with the toast.
+  Future<bool> removeSection(int farmId, {String? section}) async {
+    if (isOverlay.value) return false;
+
+    try {
+      isOverlay(true);
+
+      final response = await postRequest(
+        endPoint:
+            "${NetworkConfig.baseURL}/farmer/farms/$farmId/sections/remove",
+        headers: await buildHeader(),
+        // Which one. Omitted, the server drops the last — which is what the
+        // first version of this screen asked for.
+        body: section == null ? const {} : {'section': section},
+      );
+
+      final body = _decodeBody(response.body);
+
+      if (response.statusCode == 200) {
+        CustomToast.success(
+          body is Map && body['message'] != null
+              ? body['message'].toString()
+              : 'Section removed',
+        );
+        await fetchFarmList();
+        return true;
+      }
+
+      CustomToast.error(parseErrorMessage(body));
+    } catch (e) {
+      CustomToast.error('Could not remove the section');
+    } finally {
+      isOverlay(false);
+    }
+
     return false;
   }
 }

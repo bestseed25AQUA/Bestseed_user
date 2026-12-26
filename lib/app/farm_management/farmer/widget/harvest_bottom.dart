@@ -109,7 +109,11 @@ class _HarvestBottomSheetState extends State<HarvestBottomSheet> {
       if (_countValue == null) 'count',
     ];
 
-    final name = (widget.tank.tankName ?? '').trim();
+    // Empty check stays on the raw name — label falls back to 'Tank', which
+    // would make the nameless branch below unreachable.
+    final name = (widget.tank.tankName ?? '').trim().isEmpty
+        ? ''
+        : widget.tank.label;
 
     final result = await showDialog<bool>(
       context: context,
